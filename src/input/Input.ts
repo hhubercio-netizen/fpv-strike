@@ -16,6 +16,7 @@ export interface Actions {
   tiltUp: boolean;
   tiltDown: boolean;
   menu: boolean;
+  frame: boolean;
   warhead: boolean;
   markers: boolean;
 }
@@ -32,6 +33,7 @@ export const BTN = {
   r2: 7,
   options: 9,
   dpadUp: 12,
+  dpadLeft: 14,
   dpadRight: 15,
 };
 
@@ -87,6 +89,7 @@ export class Input {
       tiltUp: false,
       tiltDown: false,
       menu: false,
+      frame: false,
       warhead: false,
       markers: false,
     };
@@ -118,6 +121,7 @@ export class Input {
       a.tiltUp = edge(BTN.r1);
       a.menu = edge(BTN.options);
       a.markers = edge(BTN.dpadUp);
+      a.frame = edge(BTN.dpadLeft);
       a.warhead = edge(BTN.dpadRight);
       this.prevButtons = pressed;
     } else {
@@ -151,6 +155,7 @@ export class Input {
     a.tiltUp ||= e.has('KeyE');
     a.tiltDown ||= e.has('KeyQ');
     a.menu ||= e.has('Escape') || e.has('KeyP');
+    a.frame ||= e.has('KeyF');
     a.warhead ||= e.has('KeyG');
     a.markers ||= e.has('KeyH');
     e.clear();

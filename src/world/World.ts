@@ -109,6 +109,22 @@ export class World implements Environment {
     return this.colliders.query(p, r, out);
   }
 
+  /** Sprawdza czystą linię wzroku między punktami (teren, budynki i drzewa dają osłonę). */
+  hasLineOfSight(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    const dist = from.distanceTo(to);
+    if (dist < 2) return true;
+    const steps = Math.max(4, Math.min(80, Math.ceil(dist / 2.5)));
+    const p = new THREE.Vector3();
+    const hit: CollisionHit = { normal: new THREE.Vector3(), depth: 0 };
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      p.lerpVectors(from, to, t);
+      if (this.heightAt(p.x, p.z) > p.y - 0.15) return false;
+      if (this.colliders.query(p, 0.35, hit)) return false;
+    }
+    return true;
+  }
+
   /** Siła sygnału wideo 0..1 (odległość + zasłonięcie terenem). */
   signal(target: THREE.Vector3): number {
     const a = this.antenna;
@@ -153,8 +169,14 @@ export class World implements Environment {
     for (let i = 0; i < size * size; i++) {
       const x = i % size;
       const y = Math.floor(i / size);
-      const v = 200 + rnd() * 40 + (fbm(x / 16, y / 16, 2) - 0.5) * 30;
-      img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = Math.max(0, Math.min(255, v));
+      // Delikatne bruzdy pól + ziarno trawy/ziemi
+      const furrow = Math.sin(x * 0.25) * 10;
+      const grain = (rnd() - 0.5) * 44;
+      const patch = (fbm(x / 18, y / 18, 3) - 0.5) * 42;
+      const v = 212 + furrow + grain + patch;
+      img.data[i * 4] = Math.max(0, Math.min(255, v));
+      img.data[i * 4 + 1] = Math.max(0, Math.min(255, v * 0.99));
+      img.data[i * 4 + 2] = Math.max(0, Math.min(255, v * 0.96));
       img.data[i * 4 + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
@@ -162,6 +184,79 @@ export class World implements Environment {
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
+    return tex;
+  }
+
+  private asphaltTexture(): THREE.Texture {
+    const w = 128;
+    const h = 256;
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext('2d')!;
+    ctx.fillStyle = '#383a3d';
+    ctx.fillRect(0, 0, w, h);
+    const rnd = mulberry32(19);
+    for (let i = 0; i < 3500; i++) {
+      const shade = 44 + Math.floor(rnd() * 30);
+      ctx.fillStyle = `rgb(${shade},${shade},${shade + 2})`;
+      ctx.fillRect(rnd() * w, rnd() * h, 2, 2);
+    }
+    // Ślady kół
+    ctx.fillStyle = 'rgba(20,20,22,0.28)';
+    ctx.fillRect(26, 0, 18, h);
+    ctx.fillRect(w - 44, 0, 18, h);
+    // Pobocza i przerywana linia środkowa
+    ctx.fillStyle = 'rgba(195,190,175,0.45)';
+    ctx.fillRect(5, 0, 3, h);
+    ctx.fillRect(w - 8, 0, 3, h);
+    ctx.fillStyle = 'rgba(235,230,210,0.65)';
+    ctx.fillRect(w / 2 - 2, 16, 4, 96);
+    ctx.fillRect(w / 2 - 2, 144, 4, 96);
+
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    return tex;
+  }
+
+  private buildingTexture(): THREE.Texture {
+    const size = 256;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = size;
+    const ctx = cv.getContext('2d')!;
+    ctx.fillStyle = '#e6e4de';
+    ctx.fillRect(0, 0, size, size);
+    const rnd = mulberry32(73);
+    // Tynk / zabrudzenia
+    for (let i = 0; i < 4000; i++) {
+      const v = 190 + Math.floor(rnd() * 55);
+      ctx.fillStyle = `rgba(${v},${v - 4},${v - 10},0.35)`;
+      ctx.fillRect(rnd() * size, rnd() * size, 3, 3);
+    }
+    // Podmurówka na dole
+    ctx.fillStyle = 'rgba(90,85,78,0.45)';
+    ctx.fillRect(0, size - 36, size, 36);
+    // Okna w siatce 4x2
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 4; col++) {
+        const wx = 16 + col * 60;
+        const wy = 34 + row * 92;
+        ctx.fillStyle = '#404850';
+        ctx.fillRect(wx - 2, wy - 2, 32, 42);
+        ctx.fillStyle = '#24303a';
+        ctx.fillRect(wx, wy, 28, 38);
+        // Rama okna
+        ctx.fillStyle = '#d8d6ce';
+        ctx.fillRect(wx + 13, wy, 2, 38);
+        ctx.fillRect(wx, wy + 17, 28, 2);
+      }
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
     return tex;
   }
 
@@ -216,19 +311,26 @@ export class World implements Environment {
 
   // ------------------------------------------------------------------ drogi
 
-  private ribbon(points: THREE.Vector2[], width: number, color: number): void {
+  private ribbon(points: THREE.Vector2[], width: number, color: number, map?: THREE.Texture): void {
     const pos: number[] = [];
+    const uv: number[] = [];
     const idx: number[] = [];
     const t = new THREE.Vector2();
+    let dist = 0;
     for (let i = 0; i < points.length; i++) {
       const p = points[i];
+      if (i > 0) dist += p.distanceTo(points[i - 1]);
       t.copy(points[Math.min(points.length - 1, i + 1)]).sub(points[Math.max(0, i - 1)]).normalize();
       const nx = -t.y;
       const nz = t.x;
-      for (const s of [-0.5, 0, 0.5]) {
+      const uVals = [0, 0.5, 1];
+      const sVals = [-0.5, 0, 0.5];
+      for (let k = 0; k < 3; k++) {
+        const s = sVals[k];
         const x = p.x + nx * width * s;
         const z = p.y + nz * width * s;
         pos.push(x, this.heightAt(x, z) + 0.08, z);
+        uv.push(uVals[k], dist / 14);
       }
       if (i > 0) {
         const b = (i - 1) * 3;
@@ -240,9 +342,9 @@ export class World implements Environment {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    // ustal orientację normali w górę
     const n = geo.getAttribute('normal');
     if (n.count > 0 && n.getY(0) < 0) {
       for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
@@ -250,7 +352,8 @@ export class World implements Environment {
       geo.computeVertexNormals();
     }
     const mat = new THREE.MeshLambertMaterial({
-      color,
+      color: map ? 0xffffff : color,
+      map,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
@@ -263,7 +366,7 @@ export class World implements Environment {
   private buildRoads(): void {
     const main: THREE.Vector2[] = [];
     for (let x = -HALF; x <= HALF; x += 4) main.push(new THREE.Vector2(x, roadZ(x)));
-    this.ribbon(main, 7, 0x3b3b3d);
+    this.ribbon(main, 7.4, 0x3b3b3d, this.asphaltTexture());
     const cross: THREE.Vector2[] = [];
     for (let z = -HALF; z <= HALF; z += 4) cross.push(new THREE.Vector2(roadX(z), z));
     this.ribbon(cross, 6, 0x8a7d6a);
@@ -275,9 +378,9 @@ export class World implements Environment {
 
   // ------------------------------------------------------------------ budynki
 
-  private colorize(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  private colorize(geo: THREE.BufferGeometry, hex: number, keepUv = false): THREE.BufferGeometry {
     const g = geo.index ? geo.toNonIndexed() : geo;
-    g.deleteAttribute('uv');
+    if (!keepUv) g.deleteAttribute('uv');
     _c.setHex(hex);
     const n = g.getAttribute('position').count;
     const arr = new Float32Array(n * 3);
@@ -291,7 +394,8 @@ export class World implements Environment {
   }
 
   private addBuilding(
-    parts: THREE.BufferGeometry[],
+    wallParts: THREE.BufferGeometry[],
+    roofParts: THREE.BufferGeometry[],
     x: number,
     z: number,
     rot: number,
@@ -319,13 +423,16 @@ export class World implements Environment {
       new THREE.Vector3(1, 1, 1),
     );
     const walls = new THREE.BoxGeometry(w, h + 1, d).translate(0, (h + 1) / 2 - 1, 0);
-    parts.push(this.colorize(walls, wall).applyMatrix4(m));
+    wallParts.push(this.colorize(walls, wall, true).applyMatrix4(m));
     if (roofH > 0) {
       const r = new THREE.ConeGeometry(1, 1, 4, 1)
         .rotateY(Math.PI / 4)
-        .scale((w / 2 + 0.4) / Math.SQRT1_2, roofH, (d / 2 + 0.4) / Math.SQRT1_2)
+        .scale((w / 2 + 0.45) / Math.SQRT1_2, roofH, (d / 2 + 0.45) / Math.SQRT1_2)
         .translate(0, h + roofH / 2, 0);
-      parts.push(this.colorize(r, roof).applyMatrix4(m));
+      roofParts.push(this.colorize(r, roof).applyMatrix4(m));
+      // Komin na dachu
+      const chim = new THREE.BoxGeometry(0.55, roofH * 0.75 + 0.6, 0.55).translate(w * 0.18, h + roofH * 0.65, 0);
+      roofParts.push(this.colorize(chim, 0x6f4338).applyMatrix4(m));
     }
     const top = h + roofH;
     this.colliders.add(boxCollider(x, gy + top / 2, z, w / 2, top / 2, d / 2, rot));
@@ -333,7 +440,8 @@ export class World implements Environment {
 
   private buildBuildings(): void {
     const rnd = mulberry32(42);
-    const parts: THREE.BufferGeometry[] = [];
+    const wallParts: THREE.BufferGeometry[] = [];
+    const roofParts: THREE.BufferGeometry[] = [];
     const V = this.village;
     const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
 
@@ -341,19 +449,18 @@ export class World implements Environment {
       const w = 7 + rnd() * 3;
       const d = 6 + rnd() * 2;
       const h = 2.8 + rnd() * 0.6;
-      this.addBuilding(parts, x, z, rot, w, d, h, 2 + rnd() * 1.2, pick(WALLS), pick(ROOFS));
+      this.addBuilding(wallParts, roofParts, x, z, rot, w, d, h, 2 + rnd() * 1.2, pick(WALLS), pick(ROOFS));
       if (rnd() < 0.5) {
-        // szopa za domem
         const back = 9 + rnd() * 4;
         const bx = x + Math.sin(rot) * back * (rnd() < 0.5 ? 1 : -1);
         const bz = z + Math.cos(rot) * back;
-        if (this.distToRoad(bx, bz) > 8) this.addBuilding(parts, bx, bz, rot, 4, 3.5, 2.3, 0.8, 0x8a7560, 0x5a5a5a);
+        if (this.distToRoad(bx, bz) > 8)
+          this.addBuilding(wallParts, roofParts, bx, bz, rot, 4, 3.5, 2.3, 0.8, 0x8a7560, 0x5a5a5a);
       }
     };
 
     for (let t = -300; t <= 300; t += 18 + rnd() * 6) {
       if (Math.abs(t) < 16) continue;
-      // wzdłuż głównej drogi
       const x = V.x + t;
       const zr = roadZ(x);
       const a = Math.atan2(roadZ(x + 1) - roadZ(x - 1), 2);
@@ -365,7 +472,6 @@ export class World implements Environment {
           if (this.distToRoad(hx, hz) > 9) house(hx, hz, -a);
         }
       }
-      // wzdłuż drogi poprzecznej
       const z = V.y + t;
       const xr = roadX(z);
       const b = Math.atan2(1, (roadX(z + 1) - roadX(z - 1)) / 2);
@@ -383,26 +489,36 @@ export class World implements Environment {
     const fx = V.x + 190;
     const fz = V.y + 130;
     for (let k = 0; k < 3; k++) {
-      this.addBuilding(parts, fx + k * 22, fz, Math.PI / 2, 42, 12, 6, 2.5, 0xb8b0a0, 0x6b7378);
+      this.addBuilding(wallParts, roofParts, fx + k * 22, fz, Math.PI / 2, 42, 12, 6, 2.5, 0xb8b0a0, 0x6b7378);
     }
     for (let k = 0; k < 3; k++) {
       const sx = fx - 25;
       const sz = fz - 20 + k * 9;
       const gy = this.heightAt(sx, sz);
       const silo = new THREE.CylinderGeometry(3.2, 3.2, 16, 12).translate(sx, gy + 7.5, sz);
-      parts.push(this.colorize(silo, 0xc9c9c4));
+      roofParts.push(this.colorize(silo, 0xc9c9c4));
       const cap = new THREE.ConeGeometry(3.4, 2, 12).translate(sx, gy + 16.5, sz);
-      parts.push(this.colorize(cap, 0x8d8d8d));
+      roofParts.push(this.colorize(cap, 0x8d8d8d));
       this.colliders.add({ kind: 'cyl', x: sx, z: sz, r: 3.2, y0: gy - 1, y1: gy + 17.5 });
     }
 
-    const geo = mergeGeometries(parts, false);
-    if (!geo) return;
-    geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.group.add(mesh);
+    const wallGeo = mergeGeometries(wallParts, false);
+    if (wallGeo) {
+      wallGeo.computeVertexNormals();
+      const wm = new THREE.Mesh(
+        wallGeo,
+        new THREE.MeshLambertMaterial({ vertexColors: true, map: this.buildingTexture() }),
+      );
+      wm.castShadow = wm.receiveShadow = true;
+      this.group.add(wm);
+    }
+    const roofGeo = mergeGeometries(roofParts, false);
+    if (roofGeo) {
+      roofGeo.computeVertexNormals();
+      const rm = new THREE.Mesh(roofGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+      rm.castShadow = rm.receiveShadow = true;
+      this.group.add(rm);
+    }
   }
 
   // ------------------------------------------------------------------ drzewa
@@ -489,22 +605,34 @@ export class World implements Environment {
       mk(x, z, 'garden');
     }
 
-    // instancje
-    const trunkGeo = new THREE.CylinderGeometry(0.15, 0.25, 1, 5).translate(0, 0.5, 0);
+    // instancje: pnie + 2-warstwowe korony (bardziej naturalny pokrój drzew, lekkie dla FPS)
+    const trunkGeo = new THREE.CylinderGeometry(0.14, 0.28, 1, 5).translate(0, 0.5, 0);
     const crownGeo = new THREE.IcosahedronGeometry(1, 0);
-    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x4a3a2a }), trees.length);
-    const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshLambertMaterial({ flatShading: true }), trees.length);
+    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x4b3b2c }), trees.length);
+    const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshLambertMaterial({ flatShading: true }), trees.length * 2);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
+    const cTop = new THREE.Color();
     trees.forEach((t, i) => {
-      m.compose(tmp.set(t.x, t.y - 0.3, t.z), q.identity(), new THREE.Vector3(1, t.h * 0.45, 1));
+      m.compose(tmp.set(t.x, t.y - 0.3, t.z), q.identity(), new THREE.Vector3(1, t.h * 0.48, 1));
       trunks.setMatrixAt(i, m);
       q.setFromEuler(e.set(0, rnd() * 6.28, 0));
-      m.compose(tmp.set(t.x, t.y + t.h * 0.62, t.z), q, new THREE.Vector3(t.r, t.h * 0.42, t.r));
-      crowns.setMatrixAt(i, m);
-      crowns.setColorAt(i, t.color);
-      this.colliders.add({ kind: 'cyl', x: t.x, z: t.z, r: t.r * 0.75, y0: t.y - 1, y1: t.y + t.h });
+      // Dolna szersza korona
+      m.compose(tmp.set(t.x, t.y + t.h * 0.55, t.z), q, new THREE.Vector3(t.r * 1.05, t.h * 0.34, t.r * 1.05));
+      crowns.setMatrixAt(i * 2, m);
+      crowns.setColorAt(i * 2, t.color);
+      // Górna węższa, jaśniejsza korona
+      q.setFromEuler(e.set(0, rnd() * 6.28, 0));
+      m.compose(
+        tmp.set(t.x + (rnd() - 0.5) * 0.4, t.y + t.h * 0.8, t.z + (rnd() - 0.5) * 0.4),
+        q,
+        new THREE.Vector3(t.r * 0.72, t.h * 0.28, t.r * 0.72),
+      );
+      crowns.setMatrixAt(i * 2 + 1, m);
+      cTop.copy(t.color).multiplyScalar(1.16);
+      crowns.setColorAt(i * 2 + 1, cTop);
+      this.colliders.add({ kind: 'cyl', x: t.x, z: t.z, r: t.r * 0.82, y0: t.y - 1, y1: t.y + t.h });
     });
     trunks.castShadow = crowns.castShadow = true;
     crowns.receiveShadow = true;

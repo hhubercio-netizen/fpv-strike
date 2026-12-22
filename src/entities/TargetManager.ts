@@ -145,9 +145,11 @@ export class TargetManager {
     droneSpeed: number,
     droneArmed: boolean,
     tracers: Tracers,
-  ): { aaFired: boolean; droneShotDown: boolean } {
+  ): { aaFired: boolean; droneShotDown: boolean; spotted: boolean; inCover: boolean } {
     let aaFired = false;
     let droneShotDown = false;
+    let spottedByEnemy = false;
+    let nearEnemyCount = 0;
 
     for (const v of this.vehicles) {
       v.updateVisual(dt);
@@ -157,38 +159,63 @@ export class TargetManager {
         this.stepVehicleAI(v, dt, spdFactor, dronePos);
       }
 
-      // Ostrzał z KM / plot do uzbrojonego drona w promieniu < 190m
+      // Ostrzał z KM / plot do uzbrojonego drona w promieniu < 190m TYLKO przy czystej linii wzroku
       if (droneArmed && v.def.hasMg && v.state !== 'destroyed' && v.state !== 'immobilized') {
         v.fireCooldown -= dt;
         const origin = v.getWorldCenter(_vpos);
         origin.y += 1.0;
         const dist = origin.distanceTo(dronePos);
-        if (dist < 190 && dist > 10 && v.fireCooldown <= 0) {
-          // Seria 2-3 smug
-          tracers.spawn(origin, dronePos, 0.09);
-          aaFired = true;
-          v.fireCooldown = 0.28 + Math.random() * 0.25;
-          // Szansa na strącenie drona: większa gdy dron leci wolno i blisko
-          const closeness = 1 - dist / 190;
-          const slowness = Math.max(0.15, 1 - droneSpeed / 36);
-          const hitProb = closeness * closeness * slowness * 0.16;
-          if (Math.random() < hitProb) {
-            droneShotDown = true;
+        if (dist < 190 && dist > 10) {
+          const visible = this.world.hasLineOfSight(origin, dronePos);
+          if (visible) {
+            spottedByEnemy = true;
+            if (v.fireCooldown <= 0) {
+              tracers.spawn(origin, dronePos, 0.09);
+              aaFired = true;
+              v.fireCooldown = 0.32 + Math.random() * 0.28;
+              const closeness = 1 - dist / 190;
+              const slowness = Math.max(0.15, 1 - droneSpeed / 36);
+              const hitProb = closeness * closeness * slowness * 0.14;
+              if (Math.random() < hitProb) {
+                droneShotDown = true;
+              }
+            }
+          } else {
+            // Ukryty za budynkiem / drzewem / wzgórzem — reset celowania
+            v.fireCooldown = Math.max(v.fireCooldown, 0.45);
           }
         }
       }
     }
 
     for (const d of this.enemyDrones) {
-      d.update(dt);
+      d.update(dt, dronePos, droneArmed);
     }
 
-    return { aaFired, droneShotDown };
+    // Sprawdź czy dron jest w pobliżu wrogich pojazdów z KM, ale ukryty za przeszkodą
+    if (droneArmed && !spottedByEnemy) {
+      for (const v of this.vehicles) {
+        if (v.def.hasMg && v.state !== 'destroyed' && v.state !== 'immobilized') {
+          if (v.getWorldCenter(_vpos).distanceTo(dronePos) < 190) {
+            nearEnemyCount++;
+            break;
+          }
+        }
+      }
+    }
+
+    return {
+      aaFired,
+      droneShotDown,
+      spotted: spottedByEnemy,
+      inCover: droneArmed && nearEnemyCount > 0 && !spottedByEnemy,
+    };
   }
 
   private stepVehicleAI(v: Vehicle, dt: number, spdFactor: number, dronePos: THREE.Vector3): void {
     const pos = v.group.position;
-    let spd = v.def.speed * spdFactor;
+    // Konwój jedzie kolumną ostrożniej (~4.2 m/s = ~15 km/h), żeby dało się polować
+    let spd = v.behavior === 'convoy' ? Math.min(4.2, v.def.speed) * spdFactor : v.def.speed * spdFactor;
 
     if (v.behavior === 'convoy' || v.behavior === 'patrol') {
       // Sprawdź czy z przodu na drodze nie stoi inny pojazd (np. zniszczony blokujący drogę!)
@@ -229,7 +256,9 @@ export class TargetManager {
 
     if (v.behavior === 'flee') {
       const distToDrone = Math.hypot(dronePos.x - pos.x, dronePos.z - pos.z);
-      if (distToDrone < 180) {
+      const origin = v.getWorldCenter(_vpos);
+      origin.y += 1.0;
+      if (distToDrone < 170 && this.world.hasLineOfSight(origin, dronePos)) {
         // Ucieka od drona zygzakiem!
         const awayX = pos.x - dronePos.x;
         const awayZ = pos.z - dronePos.z;

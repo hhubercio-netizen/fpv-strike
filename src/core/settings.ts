@@ -1,6 +1,7 @@
 export type FlightMode = 'acro' | 'angle';
 export type ThrottleSource = 'stick' | 'r2';
 export type WarheadId = 'heat' | 'frag' | 'thermo' | 'tandem';
+export type DroneFrameId = 'fpv5' | 'fpv7' | 'fpv10' | 'interceptor';
 
 export interface AxisBinding {
   axis: number;
@@ -31,6 +32,7 @@ export interface Settings {
   axes: ChannelMap;
   volume: number;
   shadows: boolean;
+  frame: DroneFrameId;
   warhead: WarheadId;
   targetMarkers: boolean;
 }
@@ -58,6 +60,7 @@ export const defaultSettings: Settings = {
   },
   volume: 0.6,
   shadows: true,
+  frame: 'fpv7',
   warhead: 'heat',
   targetMarkers: true,
 };

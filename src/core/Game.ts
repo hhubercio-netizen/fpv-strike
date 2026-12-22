@@ -5,9 +5,11 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import { Input, type Sticks } from '../input/Input';
-import { Drone, SPEC_5INCH } from '../drone/Drone';
+import { Drone } from '../drone/Drone';
+import { DRONE_FRAMES, FRAME_ORDER } from '../drone/frames';
 import { DroneModel } from '../drone/DroneModel';
 import { World, HALF } from '../world/World';
+import { Sky } from '../world/Sky';
 import { Wind } from '../world/Wind';
 import { FpvShader } from '../fx/FpvShader';
 import { Effects } from '../fx/Effects';
@@ -16,7 +18,7 @@ import { Osd } from '../ui/Osd';
 import { Menu } from '../ui/Menu';
 import { MotorAudio } from '../audio/MotorAudio';
 import { TargetManager, type DetonationReport } from '../entities/TargetManager';
-import { WARHEADS, WARHEAD_ORDER, specWithWarhead } from '../combat/warheads';
+import { WARHEADS, WARHEAD_ORDER, buildDroneSpec } from '../combat/warheads';
 import { MISSIONS, evaluateMission, saveMissionResult } from '../missions/MissionManager';
 import type { MissionDef } from '../missions/types';
 import type { Vehicle } from '../entities/Vehicle';
@@ -44,6 +46,7 @@ export class Game {
 
   private settings: Settings = loadSettings();
   private world: World;
+  private sky: Sky;
   private wind = new Wind();
   private targets: TargetManager;
   private effects = new Effects();
@@ -68,6 +71,8 @@ export class Game {
   private time = 0;
   private signal = 1;
   private jam = 0;
+  private inCover = false;
+  private spotted = false;
   private fps = 60;
   private fpsFrames = 0;
   private fpsTime = 0;
@@ -86,22 +91,25 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
-    const sky = new THREE.Color(0xaec6dd);
-    this.scene.background = sky;
-    this.scene.fog = new THREE.Fog(sky, 150, 1300);
-    this.scene.add(new THREE.HemisphereLight(0xd6e6ff, 0x5a6a40, 1.1));
-    this.sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
+    const skyCol = new THREE.Color(0xc5d6e4);
+    this.scene.background = skyCol;
+    this.scene.fog = new THREE.Fog(skyCol, 180, 1450);
+    this.scene.add(new THREE.HemisphereLight(0xd6e8ff, 0x5c6842, 1.15));
+    this.sun = new THREE.DirectionalLight(0xfff1d6, 2.35);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
-    sc.left = sc.bottom = -80;
-    sc.right = sc.top = 80;
+    sc.left = sc.bottom = -85;
+    sc.right = sc.top = 85;
     sc.near = 1;
-    sc.far = 400;
+    sc.far = 420;
     this.sun.shadow.bias = -0.0005;
     this.scene.add(this.sun, this.sun.target);
 
-    this.camera = new THREE.PerspectiveCamera(this.settings.fov, window.innerWidth / window.innerHeight, 0.05, 3000);
+    this.camera = new THREE.PerspectiveCamera(this.settings.fov, window.innerWidth / window.innerHeight, 0.05, 3200);
+
+    this.sky = new Sky(SUN_DIR);
+    this.scene.add(this.sky.group);
 
     this.world = new World();
     this.scene.add(this.world.group);
@@ -112,7 +120,7 @@ export class Game {
     this.scene.add(this.tracers.group);
     this.scene.add(this.model.group);
 
-    this.drone = new Drone(specWithWarhead(SPEC_5INCH, WARHEADS[this.settings.warhead]), this.world);
+    this.drone = new Drone(this.currentSpec(), this.world);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -153,11 +161,17 @@ export class Game {
     this.osd.flash(m.title.toUpperCase(), 2.2);
   }
 
+  private currentSpec() {
+    const f = DRONE_FRAMES[this.settings.frame] ?? DRONE_FRAMES.fpv7;
+    const w = WARHEADS[this.settings.warhead] ?? WARHEADS.heat;
+    return buildDroneSpec(f, w);
+  }
+
   private applySettings(s: Settings): void {
     this.settings = s;
     saveSettings(s);
     this.input.setSettings(s);
-    this.drone.spec = specWithWarhead(SPEC_5INCH, WARHEADS[s.warhead]);
+    this.drone.spec = this.currentSpec();
     this.camera.fov = s.fov;
     this.camera.updateProjectionMatrix();
     if (this.renderer.shadowMap.enabled !== s.shadows) {
@@ -197,7 +211,7 @@ export class Game {
     const w = this.world;
     const p = w.home.clone();
     p.y = w.heightAt(p.x, p.z) + this.drone.spec.radius * 0.5 + 0.02;
-    this.drone.spec = specWithWarhead(SPEC_5INCH, WARHEADS[this.settings.warhead]);
+    this.drone.spec = this.currentSpec();
     this.drone.reset(p, w.homeYaw);
     this.input?.resetKeyboardThrottle();
     this.acc = 0;
@@ -347,6 +361,8 @@ export class Game {
       this.updateVehicles(dt);
 
       const aiRes = this.targets.updateAI(dt, d.pos, d.vel.length(), d.state === 'armed', this.tracers);
+      this.inCover = aiRes.inCover;
+      this.spotted = aiRes.spotted;
       if (aiRes.droneShotDown && d.state === 'armed' && !this.replay) {
         d.state = 'crashed';
         d.vel.set(0, 0, 0);
@@ -355,6 +371,18 @@ export class Game {
         this.effects.explode(d.pos, 0.7);
         this.audio.crash();
         this.osd.flash('STRĄCONY PRZEZ OSTRZAŁ KM! - ✕ / SPACJA = nowy dron', 4);
+      }
+
+      if (actions.frame) {
+        if (d.state === 'armed') {
+          this.osd.flash('ROZBRÓJ DRONA ABY ZMIENIĆ RAMĘ', 1.5);
+        } else {
+          const idx = (FRAME_ORDER.indexOf(this.settings.frame) + 1) % FRAME_ORDER.length;
+          this.settings.frame = FRAME_ORDER[idx];
+          this.applySettings(this.settings);
+          const f = DRONE_FRAMES[this.settings.frame];
+          this.osd.flash(`DRON: ${f.name} (${f.spec.capacityMah} mAh)`, 1.8);
+        }
       }
 
       if (actions.markers) {
@@ -477,6 +505,7 @@ export class Game {
     }
 
     this.updateCamera(dt);
+    this.sky.update(dt, this.camera.position, this.wind.current);
     this.model.update(d, dt);
 
     // sygnał, WRE i styl kamery FPV
@@ -527,7 +556,10 @@ export class Game {
       input: this.input.source === 'gamepad' ? 'PAD' : 'KLAWIATURA',
       view: this.replay ? 'POWTÓRKA' : this.view === 'fpv' ? 'FPV' : 'KAMERA ZEWN.',
       tilt: this.settings.cameraTilt,
+      frame: (DRONE_FRAMES[this.settings.frame] ?? DRONE_FRAMES.fpv7).shortName,
       warhead: WARHEADS[this.settings.warhead].shortName,
+      inCover: this.inCover,
+      spotted: this.spotted,
       targetsDestroyed: this.targets.objectivesDone,
       targetsTotal: this.targets.objectivesTotal,
       dronesLeft,

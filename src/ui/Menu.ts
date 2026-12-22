@@ -1,7 +1,8 @@
 import { cloneSettings, defaultSettings, type Settings } from '../core/settings';
 import type { Sticks } from '../input/Input';
 import { bfRate } from '../drone/rates';
-import { WARHEADS, WARHEAD_ORDER } from '../combat/warheads';
+import { WARHEADS, WARHEAD_ORDER, buildDroneSpec } from '../combat/warheads';
+import { DRONE_FRAMES, FRAME_ORDER } from '../drone/frames';
 import { MISSIONS, loadProgress } from '../missions/MissionManager';
 import type { MissionDef, MissionOutcome } from '../missions/types';
 
@@ -99,7 +100,13 @@ export class Menu {
   private renderMain(): void {
     const m = this.currentMission();
     const prog = loadProgress();
+    const f = DRONE_FRAMES[this.settings.frame] ?? DRONE_FRAMES.fpv7;
     const w = WARHEADS[this.settings.warhead];
+    const spec = buildDroneSpec(f, w);
+    const fOpts = FRAME_ORDER.map(
+      (id) =>
+        `<option value="${id}" ${id === f.id ? 'selected' : ''}>${DRONE_FRAMES[id].name} (${DRONE_FRAMES[id].spec.capacityMah} mAh)</option>`,
+    ).join('');
     const wOpts = WARHEAD_ORDER.map(
       (id) =>
         `<option value="${id}" ${id === this.settings.warhead ? 'selected' : ''}>${WARHEADS[id].name} (+${WARHEADS[id].mass} kg)</option>`,
@@ -117,7 +124,7 @@ export class Menu {
     this.root.innerHTML = `
       <div class="panel main-wide">
         <h1>FPV STRIKE</h1>
-        <p class="sub">Etap 3 &mdash; misje, konwoje, WRE, przechwytywanie i wiatr</p>
+        <p class="sub">Misje, konwoje, osłona za terenem, WRE, przechwytywanie i wiatr</p>
         <div class="cols">
           <div>
             <h3>Wybierz misję</h3>
@@ -126,12 +133,14 @@ export class Menu {
           <div class="briefing">
             <h3>${m.title}</h3>
             <p class="hint">${m.description}</p>
-            <p class="hint">Zalecana głowica: <strong>${WARHEADS[m.recommendedWarhead].name}</strong></p>
             <div class="warhead-pick">
-              <label>Głowica:
+              <label>Dron:
+                <select data-key="frame">${fOpts}</select>
+              </label>
+              <label style="margin-top:6px">Głowica:
                 <select data-key="warhead">${wOpts}</select>
               </label>
-              <p class="hint" id="wh-desc">${w.description}</p>
+              <p class="hint" id="wh-desc">${f.description} ${w.description} (Masa: ${spec.mass.toFixed(2)} kg, TWR: ${spec.twr.toFixed(1)})</p>
             </div>
             ${this.started ? '<button data-act="resume" class="big">WRÓĆ DO LOTU</button>' : ''}
             <button data-act="start" class="${this.started ? '' : 'big'}">${this.started ? 'START WYBRANEJ MISJI' : 'START MISJI'}</button>
@@ -150,15 +159,31 @@ export class Menu {
         this.selectedMissionId = card.dataset.mission!;
         const selM = this.currentMission();
         this.settings.warhead = selM.recommendedWarhead;
+        this.settings.frame =
+          selM.type === 'intercept' ? 'interceptor' : selM.type === 'ew' ? 'fpv10' : 'fpv7';
         this.changed();
         this.render();
       });
     });
+    const updateDesc = () => {
+      const cf = DRONE_FRAMES[this.settings.frame] ?? DRONE_FRAMES.fpv7;
+      const cw = WARHEADS[this.settings.warhead];
+      const sp = buildDroneSpec(cf, cw);
+      const desc = this.root.querySelector('#wh-desc');
+      if (desc) {
+        desc.textContent = `${cf.description} ${cw.description} (Masa: ${sp.mass.toFixed(2)} kg, TWR: ${sp.twr.toFixed(1)})`;
+      }
+    };
+    const fsel = this.root.querySelector<HTMLSelectElement>('[data-key="frame"]');
+    fsel?.addEventListener('input', () => {
+      this.settings.frame = fsel.value as Settings['frame'];
+      updateDesc();
+      this.changed();
+    });
     const sel = this.root.querySelector<HTMLSelectElement>('[data-key="warhead"]');
     sel?.addEventListener('input', () => {
       this.settings.warhead = sel.value as Settings['warhead'];
-      const desc = this.root.querySelector('#wh-desc');
-      if (desc) desc.textContent = WARHEADS[this.settings.warhead].description;
+      updateDesc();
       this.changed();
     });
     this.bindNav();
@@ -206,7 +231,7 @@ export class Menu {
               <tr><td>△ Trójkąt</td><td>Tryb ACRO / ANGLE</td></tr>
               <tr><td>□ Kwadrat</td><td>Kamera FPV / zza drona</td></tr>
               <tr><td>L1 / R1</td><td>Kąt kamery − / +</td></tr>
-              <tr><td>D-pad →</td><td>Zmiana głowicy (przed uzbrojeniem)</td></tr>
+              <tr><td>D-pad ← / →</td><td>Zmiana drona / głowicy</td></tr>
               <tr><td>D-pad ↑</td><td>Znaczniki celów wł./wył.</td></tr>
               <tr><td>Options</td><td>Menu</td></tr>
             </table>
@@ -222,7 +247,7 @@ export class Menu {
               <tr><td>M</td><td>Tryb ACRO / ANGLE</td></tr>
               <tr><td>C</td><td>Kamera</td></tr>
               <tr><td>Q / E</td><td>Kąt kamery</td></tr>
-              <tr><td>G / H</td><td>Zmiana głowicy / znaczniki celów</td></tr>
+              <tr><td>F / G / H</td><td>Dron / głowica / znaczniki celów</td></tr>
               <tr><td>Esc</td><td>Menu</td></tr>
             </table>
             <p class="hint">Na klawiaturze polecam tryb ANGLE.</p>

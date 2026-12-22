@@ -51,9 +51,9 @@ export const FpvShader = {
         return;
       }
 
-      // Minimalnie "chunky" rozdzielczość analogowej kamery (~520x310)
+      // Minimalnie "chunky" rozdzielczość analogowej kamery (~560x325)
       if (chunky > 0.5) {
-        vec2 grid = vec2(520.0, 310.0);
+        vec2 grid = vec2(560.0, 325.0);
         uv = (floor(uv * grid) + 0.5) / grid;
       }
 

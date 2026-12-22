@@ -53,6 +53,7 @@ canvas {
 .osd-alt { bottom: calc(8% + 1.5em); right: 6%; }
 .osd-cross { top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 1.4em; opacity: 0.8; }
 .osd-warn { top: 35%; left: 50%; transform: translateX(-50%); font-size: 1.3em; }
+.osd-warn.cover { color: #7ee787; font-size: 1.0em; }
 .osd-flash { top: 62%; left: 50%; transform: translateX(-50%); font-size: 1.1em; color: #ffe14a; }
 .osd-replay {
   bottom: 18%;

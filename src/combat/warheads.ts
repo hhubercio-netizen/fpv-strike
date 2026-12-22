@@ -1,5 +1,6 @@
 import type { WarheadId } from '../core/settings';
 import type { DroneSpec } from '../drone/Drone';
+import type { DroneFrameDef } from '../drone/frames';
 
 export interface WarheadSpec {
   id: WarheadId;
@@ -79,10 +80,21 @@ export const WARHEADS: Record<WarheadId, WarheadSpec> = {
 
 export const WARHEAD_ORDER: WarheadId[] = ['heat', 'frag', 'thermo', 'tandem'];
 
-/** Zwraca parametry drona z doczepioną głowicą (stały ciąg silników, większa masa). */
+/** Zwraca parametry wybranej ramy drona z doczepioną głowicą. */
+export function buildDroneSpec(frame: DroneFrameDef, w: WarheadSpec): DroneSpec {
+  const totalMass = frame.spec.mass + w.mass;
+  const twr = Math.max(2.6, frame.maxThrustN / (totalMass * 9.81));
+  return {
+    ...frame.spec,
+    name: `${frame.shortName} + ${w.shortName}`,
+    mass: totalMass,
+    twr,
+  };
+}
+
+/** Kompatybilność wsteczna dla testów: parametry bazowego drona z głowicą. */
 export function specWithWarhead(base: DroneSpec, w: WarheadSpec): DroneSpec {
   const totalMass = base.mass + w.mass;
-  // Lekko łagodzimy spadek TWR jak w 7" dronie bojowym, żeby 5"/7" z ładunkiem nadal był sterowny
   const maxThrust = base.mass * base.twr * 1.35;
   const twr = Math.max(2.6, maxThrust / totalMass);
   return {

@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { MISSIONS, evaluateMission } from './MissionManager';
 import { Wind } from '../world/Wind';
+import { Colliders, boxCollider } from '../world/Colliders';
+import { DRONE_FRAMES } from '../drone/frames';
+import { WARHEADS, buildDroneSpec } from '../combat/warheads';
 import { Drone, SPEC_5INCH, type CollisionHit, type Environment } from '../drone/Drone';
 import { cloneSettings, defaultSettings } from '../core/settings';
 
@@ -89,5 +92,33 @@ describe('wind physics', () => {
       d.step(1 / 240, { throttle: hover, yaw: 0, pitch: 0, roll: 0 }, s, wind.current);
     }
     expect(d.pos.x).toBeLessThan(-0.5);
+  });
+});
+
+describe('drone frames and cover', () => {
+  it('interceptor has higher TWR than heavy 10-inch with FRAG, while 10-inch carries TANDEM well', () => {
+    const inter = buildDroneSpec(DRONE_FRAMES.interceptor, WARHEADS.frag);
+    const heavy = buildDroneSpec(DRONE_FRAMES.fpv10, WARHEADS.tandem);
+    const lightTandem = buildDroneSpec(DRONE_FRAMES.fpv5, WARHEADS.tandem);
+    expect(inter.twr).toBeGreaterThan(5.5);
+    expect(heavy.twr).toBeGreaterThan(lightTandem.twr);
+  });
+
+  it('building collider blocks line-of-sight query along segment', () => {
+    const col = new Colliders(16);
+    col.add(boxCollider(0, 3, 0, 4, 3, 4, 0));
+    const hit: CollisionHit = { normal: new THREE.Vector3(), depth: 0 };
+    const from = new THREE.Vector3(-15, 2, 0);
+    const to = new THREE.Vector3(15, 2, 0);
+    let blocked = false;
+    const p = new THREE.Vector3();
+    for (let i = 1; i < 12; i++) {
+      p.lerpVectors(from, to, i / 12);
+      if (col.query(p, 0.35, hit)) {
+        blocked = true;
+        break;
+      }
+    }
+    expect(blocked).toBe(true);
   });
 });

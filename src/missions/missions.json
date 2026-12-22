@@ -3,19 +3,19 @@
     "id": "convoy_ambush",
     "title": "1. Zasadzka na konwój",
     "type": "convoy",
-    "description": "Kolumna pojazdów jedzie główną drogą w stronę wioski. Zniszcz pierwszy pojazd, żeby zablokować drogę, a potem wyeliminuj cały konwój zanim ucieknie!",
+    "description": "Kolumna pojazdów jedzie wolno główną drogą w stronę wioski. Chowaj się za drzewami i budynkami przed ostrzałem BWP, zablokuj czoło kolumny i zniszcz cały konwój!",
     "recommendedWarhead": "heat",
-    "droneStock": 8,
-    "timeLimit": 240,
-    "windSpeed": 5.0,
+    "droneStock": 9,
+    "timeLimit": 300,
+    "windSpeed": 4.5,
     "windDirDeg": 65,
-    "escapeX": 520,
+    "escapeX": 680,
     "vehicles": [
-      { "kind": "ifv", "anchor": "road", "x": -110, "behavior": "convoy", "roadDir": 1, "objective": true },
-      { "kind": "truck", "anchor": "road", "x": -145, "behavior": "convoy", "roadDir": 1, "objective": true },
-      { "kind": "truck", "anchor": "road", "x": -180, "behavior": "convoy", "roadDir": 1, "objective": true },
-      { "kind": "tank", "anchor": "road", "x": -215, "behavior": "convoy", "roadDir": 1, "objective": true },
-      { "kind": "car", "anchor": "road", "x": -250, "behavior": "flee", "roadDir": 1, "objective": true }
+      { "kind": "ifv", "anchor": "road", "x": -180, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "truck", "anchor": "road", "x": -215, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "truck", "anchor": "road", "x": -250, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "tank", "anchor": "road", "x": -285, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "car", "anchor": "road", "x": -320, "behavior": "flee", "roadDir": 1, "objective": true }
     ],
     "enemyDrones": []
   },
@@ -23,11 +23,11 @@
     "id": "ew_strike",
     "title": "2. Strefa WRE",
     "type": "ew",
-    "description": "We wiosce działa stacja WRE zakłócająca obraz i sterowanie. Najpierw zniszcz jammer (antenę lub generator), a potem rozbij osłaniające ją BWP i czołg.",
+    "description": "We wiosce działa stacja WRE zakłócająca obraz i sterowanie. Podleć nisko za domami i drzewami, zniszcz jammer (antenę lub generator), a potem rozbij BWP i czołg.",
     "recommendedWarhead": "tandem",
     "droneStock": 8,
     "timeLimit": 300,
-    "windSpeed": 6.5,
+    "windSpeed": 6.0,
     "windDirDeg": 130,
     "vehicles": [
       { "kind": "jammer", "anchor": "village_offset", "x": -15, "z": 10, "yaw": 0.4, "behavior": "static", "objective": true },
@@ -36,32 +36,33 @@
       { "kind": "truck", "anchor": "village_offset", "x": 15, "z": -38, "yaw": 0.2, "behavior": "static", "objective": false }
     ],
     "enemyDrones": [
-      { "kind": "recon", "anchor": "village_offset", "x": 0, "z": 0, "altitude": 55, "objective": false }
+      { "kind": "heavy_octo", "anchor": "village_offset", "x": 0, "z": 0, "altitude": 42, "objective": false }
     ]
   },
   {
     "id": "air_intercept",
     "title": "3. Przechwycenie",
     "type": "intercept",
-    "description": "Nad polami lecą wrogie drony rozpoznawcze i drony-amunicja zmierzające na Twoją pozycję. Weź lekką głowicę FRAG i zestrzel wszystkie zanim dotrą do bazy!",
+    "description": "Na niebie pojawiły się drony zwiadowcze, ciężki bombowiec, wrogi FPV oraz drony-amunicja lecące na bazę. Wybierz drona Przechwytującego + FRAG i oczyść niebo!",
     "recommendedWarhead": "frag",
-    "droneStock": 8,
-    "timeLimit": 210,
+    "droneStock": 10,
+    "timeLimit": 260,
     "windSpeed": 4.0,
     "windDirDeg": 210,
     "vehicles": [],
     "enemyDrones": [
-      { "kind": "recon", "anchor": "home_offset", "x": 90, "z": -170, "altitude": 45, "objective": true },
-      { "kind": "recon", "anchor": "home_offset", "x": 210, "z": -240, "altitude": 58, "objective": true },
-      { "kind": "loiter", "anchor": "home_offset", "x": 420, "z": -480, "altitude": 52, "objective": true },
-      { "kind": "loiter", "anchor": "home_offset", "x": 580, "z": -320, "altitude": 46, "objective": true }
+      { "kind": "recon", "anchor": "home_offset", "x": 95, "z": -165, "altitude": 45, "objective": true },
+      { "kind": "heavy_octo", "anchor": "home_offset", "x": 200, "z": -230, "altitude": 38, "objective": true },
+      { "kind": "fixed_wing", "anchor": "home_offset", "x": 260, "z": -320, "altitude": 82, "objective": true },
+      { "kind": "fpv_hunter", "anchor": "home_offset", "x": 380, "z": -420, "altitude": 40, "objective": true },
+      { "kind": "loiter", "anchor": "home_offset", "x": 540, "z": -480, "altitude": 52, "objective": true }
     ]
   },
   {
     "id": "free_hunt",
     "title": "Wolne polowanie",
     "type": "free_hunt",
-    "description": "Swobodny lot bez limitu dronów. Strzelnica przed startem, patrole na drodze, stacja WRE we wiosce i wrogie drony na niebie.",
+    "description": "Swobodny lot bez limitu dronów. Strzelnica przed startem, patrole na drodze, stacja WRE we wiosce i 5 typów wrogich dronów na niebie.",
     "recommendedWarhead": "heat",
     "droneStock": 0,
     "timeLimit": 0,
@@ -81,8 +82,9 @@
       { "kind": "tank", "anchor": "village_offset", "x": 145, "z": 150, "yaw": -0.4, "behavior": "static", "objective": true }
     ],
     "enemyDrones": [
-      { "kind": "recon", "anchor": "home_offset", "x": 160, "z": -220, "altitude": 52, "objective": true },
-      { "kind": "recon", "anchor": "village_offset", "x": 30, "z": 30, "altitude": 62, "objective": true }
+      { "kind": "recon", "anchor": "home_offset", "x": 150, "z": -210, "altitude": 50, "objective": true },
+      { "kind": "heavy_octo", "anchor": "home_offset", "x": 250, "z": -260, "altitude": 40, "objective": true },
+      { "kind": "fixed_wing", "anchor": "village_offset", "x": 30, "z": 30, "altitude": 88, "objective": true }
     ]
   }
 ]

@@ -64,8 +64,37 @@ export class Vehicle {
   private fleePhase = Math.random() * 6.28;
   private dish: THREE.Object3D | null = null;
 
-  private paintMats: THREE.MeshLambertMaterial[] = [];
+  private paintMats: THREE.MeshStandardMaterial[] = [];
   private originalColors: number[] = [];
+
+  private static armorTex: THREE.Texture | null = null;
+
+  private static getArmorTex(): THREE.Texture {
+    if (Vehicle.armorTex) return Vehicle.armorTex;
+    const size = 128;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = size;
+    const ctx = cv.getContext('2d')!;
+    ctx.fillStyle = '#dcdcdc';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 1800; i++) {
+      const v = 185 + Math.floor(Math.random() * 65);
+      ctx.fillStyle = `rgba(${v},${v},${v},0.35)`;
+      ctx.fillRect(Math.random() * size, Math.random() * size, 3, 3);
+    }
+    // Delikatne plamy kamuflażu
+    ctx.fillStyle = 'rgba(130,135,120,0.22)';
+    for (let i = 0; i < 12; i++) {
+      ctx.beginPath();
+      ctx.arc(Math.random() * size, Math.random() * size, 12 + Math.random() * 18, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    Vehicle.armorTex = tex;
+    return tex;
+  }
 
   constructor(
     id: number,
@@ -91,8 +120,13 @@ export class Vehicle {
     this.buildModel(kind);
   }
 
-  private mat(color: number): THREE.MeshLambertMaterial {
-    const m = new THREE.MeshLambertMaterial({ color });
+  private mat(color: number, metalness = 0.2, roughness = 0.74, camo = false): THREE.MeshStandardMaterial {
+    const m = new THREE.MeshStandardMaterial({
+      color,
+      metalness,
+      roughness,
+      map: camo ? Vehicle.getArmorTex() : null,
+    });
     this.paintMats.push(m);
     this.originalColors.push(color);
     return m;
@@ -210,11 +244,24 @@ export class Vehicle {
     }
 
     // tank
-    const armor = this.mat(0x475236);
-    const engineGrille = this.mat(0x262922);
-    const cageMat = this.mat(0x3c3c3c);
+    const armor = this.mat(0x475236, 0.28, 0.68, true);
+    const era = this.mat(0x3a432d, 0.25, 0.72, false);
+    const engineGrille = this.mat(0x262922, 0.35, 0.8);
+    const cageMat = this.mat(0x3c3c3c, 0.45, 0.6);
+    const headLight = this.mat(0xfff4c4, 0.1, 0.3);
     // kadłub
     g.add(box(3.2, 0.95, 6.8, armor, 0, 0.95, 0));
+    // kostki pancerza reaktywnego ERA z przodu i na bokach
+    for (let i = -3; i <= 3; i++) {
+      g.add(box(0.36, 0.26, 0.16, era, i * 0.42, 1.05, -3.44));
+    }
+    for (let i = -3; i <= 2; i++) {
+      g.add(box(0.14, 0.28, 0.55, era, -1.94, 0.86, i * 0.78));
+      g.add(box(0.14, 0.28, 0.55, era, 1.94, 0.86, i * 0.78));
+    }
+    // reflektory z przodu
+    g.add(box(0.24, 0.18, 0.12, headLight, -1.2, 1.25, -3.42));
+    g.add(box(0.24, 0.18, 0.12, headLight, 1.2, 1.25, -3.42));
     // gąsienice i fartuchy boczne
     g.add(box(0.68, 0.82, 6.7, rubber, -1.52, 0.45, 0));
     g.add(box(0.68, 0.82, 6.7, rubber, 1.52, 0.45, 0));
@@ -225,10 +272,13 @@ export class Vehicle {
     // zewnętrzne beczki paliwa z tyłu
     g.add(cyl(0.26, 0.26, 0.85, 8, armor, -0.65, 1.15, 3.55, 0, Math.PI / 2));
     g.add(cyl(0.26, 0.26, 0.85, 8, armor, 0.65, 1.15, 3.55, 0, Math.PI / 2));
-    // wieża
+    // wieża + właz + kostki ERA na wieży
     g.add(cyl(1.22, 1.45, 0.75, 8, armor, 0, 1.8, -0.25));
-    // armata
+    g.add(cyl(0.36, 0.36, 0.14, 8, engineGrille, 0.45, 2.2, 0.1));
+    // armata + przedmuchiwacz + hamulec wylotowy
     g.add(cyl(0.1, 0.13, 5.2, 8, darkMetal, 0, 1.85, -3.55, Math.PI / 2, 0));
+    g.add(cyl(0.16, 0.16, 0.7, 8, darkMetal, 0, 1.85, -3.6, Math.PI / 2, 0));
+    g.add(box(0.26, 0.24, 0.36, darkMetal, 0, 1.85, -6.15));
     // klatka przeciwdronowa nad wieżą (4 słupki + kratownica)
     const cageY = 3.05;
     for (const sx of [-1.25, 1.25]) {

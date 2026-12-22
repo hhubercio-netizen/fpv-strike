@@ -23,7 +23,10 @@ export interface OsdData {
   input: string;
   view: string;
   tilt: number;
+  frame: string;
   warhead: string;
+  inCover: boolean;
+  spotted: boolean;
   targetsDestroyed: number;
   targetsTotal: number;
   dronesLeft: number; // -1 = bez limitu
@@ -119,7 +122,7 @@ export class Osd {
     this.el.rssi.textContent = `RSSI ${String(rssi).padStart(2, '0')}  LQ ${effSignal > 0.08 ? 100 : Math.round(effSignal * 1000)}`;
     this.el.rssi.classList.toggle('blink', effSignal < 0.25 || d.jam > 0.35);
     this.el.targets.textContent = `CELE ${d.targetsDestroyed}/${d.targetsTotal}`;
-    this.el.warhead.textContent = `GŁOWICA ${d.warhead}`;
+    this.el.warhead.textContent = `${d.frame} | ${d.warhead}`;
     this.el.wind.textContent =
       d.windSpeed > 0.4 ? `WIATR ${arrowFor(d.windRelAngle)} ${d.windSpeed.toFixed(1)} M/S` : 'WIATR 0 M/S';
 
@@ -143,10 +146,13 @@ export class Osd {
     else if (d.state === 'disarmed') warn = 'DISARMED';
     else if (d.state === 'crashed') warn = 'ROZBITY';
     else if (d.jam > 0.22) warn = 'ZAKŁÓCENIA WRE!';
+    else if (d.spotted) warn = 'OSTRZAŁ KM! SZUKAJ OSŁONY';
+    else if (d.inCover) warn = 'OSŁONA (UKRYTY)';
     else if (d.cellVoltage < 3.3) warn = 'LOW BATTERY';
     else if (d.signal < 0.2) warn = 'SŁABY SYGNAŁ';
     this.el.warn.textContent = warn;
-    this.el.warn.classList.toggle('blink', d.jam > 0.22);
+    this.el.warn.classList.toggle('blink', d.jam > 0.22 || d.spotted);
+    this.el.warn.classList.toggle('cover', d.inCover && !d.spotted && d.jam <= 0.22);
 
     this.el.info.textContent = `${d.view} | KAM ${d.tilt}° | ${d.input} | ${d.fps} FPS`;
   }
