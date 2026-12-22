@@ -65,6 +65,7 @@ export class World implements Environment {
     this.buildRoads();
     this.buildBuildings();
     this.buildCraters();
+    this.buildProps();
     this.buildTrees();
     this.buildPoles();
     this.buildHome();
@@ -273,7 +274,15 @@ export class World implements Environment {
       const h = this.heightAt(x, z);
       if (h < 1.2) out.lerp(_c.setHex(0xdfc790), smoothstep(1.2, -1.8, h));
     }
-    const n = 0.84 + 0.32 * fbm(x / 22, z / 22, 2);
+    // Nachylenie terenu -> strome zbocza i klify naturalnie przechodzą w skałę/ziemię
+    const sx = (this.heightAt(x + 2, z) - this.heightAt(x - 2, z)) * 0.25;
+    const sz = (this.heightAt(x, z + 2) - this.heightAt(x, z - 2)) * 0.25;
+    const slope = Math.hypot(sx, sz);
+    if (slope > 0.22) {
+      const rockHex = m.layout === 'desert' || m.layout === 'canyon' ? 0x8e5638 : m.snow ? 0x7b8896 : 0x626058;
+      out.lerp(_c.setHex(rockHex), smoothstep(0.22, 0.62, slope) * 0.85);
+    }
+    const n = 0.8 + 0.38 * fbm(x / 18, z / 18, 3);
     return out.multiplyScalar(n);
   }
 
@@ -884,6 +893,93 @@ export class World implements Environment {
     mesh.count = n;
     mesh.receiveShadow = true;
     this.group.add(mesh);
+  }
+
+  /** Rozmieszcza detale środowiskowe: głazy, bele siana na polach i zapory betonowe przy drogach. */
+  private buildProps(): void {
+    const rnd = mulberry32(this.map.seed + 888);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const p = new THREE.Vector3();
+    const s = new THREE.Vector3();
+
+    // 1. Głazy / kamienie na polach i zboczach
+    const rockCount = 160;
+    const rockCol =
+      this.map.layout === 'desert' || this.map.layout === 'canyon'
+        ? 0x9b6644
+        : this.map.snow
+          ? 0x8a95a0
+          : 0x6c6e6a;
+    const rocks = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(1, 0),
+      new THREE.MeshLambertMaterial({ color: rockCol, flatShading: true }),
+      rockCount,
+    );
+    let rn = 0;
+    for (let i = 0; i < rockCount * 2 && rn < rockCount; i++) {
+      const x = (rnd() - 0.5) * 1500;
+      const z = (rnd() - 0.5) * 1500;
+      if (this.distToRoad(x, z) < 10) continue;
+      const y = this.heightAt(x, z);
+      if (this.map.waterLevel !== undefined && y < this.map.waterLevel + 0.8) continue;
+      const sx = 0.7 + rnd() * 1.8;
+      const sy = 0.45 + rnd() * 1.0;
+      const sz = 0.7 + rnd() * 1.8;
+      m.compose(p.set(x, y + sy * 0.25, z), q.setFromEuler(e.set(rnd() * 3, rnd() * 6, rnd() * 3)), s.set(sx, sy, sz));
+      rocks.setMatrixAt(rn++, m);
+    }
+    rocks.count = rn;
+    rocks.castShadow = rocks.receiveShadow = true;
+    this.group.add(rocks);
+
+    // 2. Bele siana na polach (mapy wiejskie/stepowe/jesień) lub zapory betonowe na drogach
+    const isRural = this.map.layout === 'village' || this.map.layout === 'autumn';
+    if (isRural) {
+      const baleCount = 70;
+      const bales = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.85, 0.85, 1.3, 10).rotateZ(Math.PI / 2),
+        new THREE.MeshLambertMaterial({ color: 0xc2a452 }),
+        baleCount,
+      );
+      let bn = 0;
+      for (let i = 0; i < baleCount * 2 && bn < baleCount; i++) {
+        const x = (rnd() - 0.5) * 1200;
+        const z = (rnd() - 0.5) * 1200;
+        if (this.distToRoad(x, z) < 16 || Math.hypot(x - this.village.x, z - this.village.y) < 260) continue;
+        const y = this.heightAt(x, z);
+        m.compose(p.set(x, y + 0.8, z), q.setFromEuler(e.set(0, rnd() * 6, 0)), s.set(1, 1, 1));
+        bales.setMatrixAt(bn++, m);
+      }
+      bales.count = bn;
+      bales.castShadow = bales.receiveShadow = true;
+      this.group.add(bales);
+    }
+
+    // 3. Betonowe zapory / bloki drogowe przy wjazdach do wioski/miasta
+    const barrierGeo = new THREE.BoxGeometry(2.4, 0.95, 0.65);
+    const barriers = new THREE.InstancedMesh(
+      barrierGeo,
+      new THREE.MeshLambertMaterial({ color: 0x9c9e98 }),
+      24,
+    );
+    let brn = 0;
+    for (const off of [-220, -140, 140, 220]) {
+      const bx = this.village.x + off;
+      const bz = roadZ(bx);
+      const ang = Math.atan2(roadZ(bx + 2) - roadZ(bx - 2), 4);
+      for (const side of [-1, 1]) {
+        const px = bx - Math.sin(ang) * 4.8 * side;
+        const pz = bz + Math.cos(ang) * 4.8 * side;
+        const py = this.heightAt(px, pz);
+        m.compose(p.set(px, py + 0.45, pz), q.setFromEuler(e.set(0, -ang + 0.25 * side, 0)), s.set(1, 1, 1));
+        barriers.setMatrixAt(brn++, m);
+      }
+    }
+    barriers.count = brn;
+    barriers.castShadow = barriers.receiveShadow = true;
+    this.group.add(barriers);
   }
 
   // ------------------------------------------------------------------ drzewa

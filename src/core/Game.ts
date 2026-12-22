@@ -10,6 +10,7 @@ import { Input, type Sticks } from '../input/Input';
 import { Drone } from '../drone/Drone';
 import { DRONE_FRAMES, FRAME_ORDER } from '../drone/frames';
 import { DroneModel } from '../drone/DroneModel';
+import { PayloadRig } from '../drone/PayloadRig';
 import { World, HALF } from '../world/World';
 import { Sky } from '../world/Sky';
 import { Wind } from '../world/Wind';
@@ -37,7 +38,7 @@ import {
 } from '../save/workshop';
 
 const PHYSICS_DT = 1 / 240;
-const SUN_DIR = new THREE.Vector3(0.45, 0.8, 0.35).normalize();
+const SUN_DIR = new THREE.Vector3(0.58, 0.62, 0.42).normalize();
 const _tmp = new THREE.Vector3();
 const _prevPos = new THREE.Vector3();
 
@@ -72,16 +73,20 @@ export class Game {
   private tracers = new Tracers();
   private drone: Drone;
   private model = new DroneModel();
+  private payloadRig = new PayloadRig();
   private input: Input;
   private osd: Osd;
   private menu: Menu;
   private audio = new MotorAudio();
 
   private mission: MissionDef = MISSIONS[0];
+  private activeMapOverride: MapId | undefined;
   private missionElapsed = 0;
   private dronesUsed = 0;
   private missionCredits = 0;
   private missionEnded = false;
+  private crashDelay = 0;
+  private lastLossReason = '';
 
   private view: 'fpv' | 'chase' = 'fpv';
   private dropCam = false;
@@ -142,6 +147,10 @@ export class Game {
     this.scene.add(this.sun, this.sun.target);
 
     this.camera = new THREE.PerspectiveCamera(this.settings.fov, window.innerWidth / window.innerHeight, 0.05, 3200);
+    // Widoczny ładunek + miedziane ząbki zapalnika u dołu kamery FPV
+    this.camera.add(this.payloadRig.group);
+    this.scene.add(this.camera);
+    this.payloadRig.setWarhead(this.settings.warhead);
 
     this.sky = new Sky(SUN_DIR, m0.sky);
     this.scene.add(this.sky.group);
@@ -170,6 +179,18 @@ export class Game {
     this.menu = new Menu(container, this.settings, this.workshop, {
       onStart: (m, overrideMap) => this.startMission(m, overrideMap),
       onResume: () => this.resume(),
+      onRestart: () => this.startMission(this.mission, this.activeMapOverride),
+      onDeploy: () => {
+        this.respawn();
+        this.resume();
+        this.osd.flash(`GOTOWY: ${this.currentFrame().shortName} | ${this.currentWarhead().shortName}`, 1.4);
+      },
+      onExitToMenu: () => {
+        this.started = false;
+        this.paused = true;
+        this.audio.mute();
+        this.menu.showMain();
+      },
       onChange: (s) => this.applySettings(s),
       onWorkshopChange: () => {
         this.drone.spec = this.currentSpec();
@@ -324,6 +345,7 @@ export class Game {
   }
 
   private setupMission(m: MissionDef, overrideMap?: MapId): void {
+    this.activeMapOverride = overrideMap;
     const targetMap = overrideMap ?? m.mapId;
     this.loadMap(targetMap);
     this.mission = m;
@@ -331,6 +353,8 @@ export class Game {
     this.dronesUsed = 0;
     this.missionCredits = 0;
     this.missionEnded = false;
+    this.crashDelay = 0;
+    this.lastLossReason = '';
     this.bombs.clear();
     this.wind.configure(m.windSpeed, m.windDirDeg);
     this.targets.loadMission(m);
@@ -358,6 +382,7 @@ export class Game {
     saveSettings(s);
     this.input.setSettings(s);
     this.drone.spec = this.currentSpec();
+    this.payloadRig.setWarhead(s.warhead);
     if (this.drone.state === 'disarmed') {
       this.bombsLeft = this.currentBombsMax();
     }
@@ -384,10 +409,28 @@ export class Game {
     this.menu.hide();
   }
 
+  private pauseContext(reason?: string) {
+    const dronesLeft = this.mission.droneStock > 0 ? Math.max(0, this.mission.droneStock - this.dronesUsed) : -1;
+    return {
+      missionTitle: this.mission.title,
+      objectivesDone: this.targets.objectivesDone + this.gates.passedCount,
+      objectivesTotal: this.targets.objectivesTotal + this.gates.total,
+      dronesLeft,
+      reason,
+    };
+  }
+
   private pause(): void {
     this.paused = true;
     this.audio.mute();
-    this.menu.show(this.started);
+    this.menu.showPause(this.pauseContext());
+  }
+
+  private openPostDeathDeploy(reason: string): void {
+    if (this.checkMissionEnd()) return;
+    this.paused = true;
+    this.audio.mute();
+    this.menu.showDeploy(this.pauseContext(reason));
   }
 
   private respawn(): void {
@@ -395,10 +438,12 @@ export class Game {
     const p = w.home.clone();
     p.y = w.heightAt(p.x, p.z) + this.drone.spec.radius * 0.5 + 0.02;
     this.drone.spec = this.currentSpec();
+    this.payloadRig.setWarhead(this.settings.warhead);
     this.drone.reset(p, w.homeYaw);
     this.input?.resetKeyboardThrottle();
     this.acc = 0;
     this.replay = null;
+    this.crashDelay = 0;
     this.dropCam = false;
     this.fiberUsed = 0;
     this.bombsLeft = this.currentBombsMax();
@@ -510,6 +555,7 @@ export class Game {
     this.audio.explode(blastScale);
 
     if (focusPos) {
+      this.lastLossReason = title;
       this.replay = {
         timer: 0,
         duration: 3.4,
@@ -519,12 +565,14 @@ export class Game {
         sub,
       };
     } else {
-      this.osd.flash(`DETONACJA (${wh.shortName}) - ✕ / SPACJA = nowy dron`, 4);
+      this.lastLossReason = `DETONACJA GŁOWICY (${wh.shortName})`;
+      this.crashDelay = 1.25;
+      this.osd.flash(`DETONACJA (${wh.shortName}) — wybór kolejnego drona...`, 1.4);
     }
   }
 
-  private checkMissionEnd(): void {
-    if (this.missionEnded || this.replay) return;
+  private checkMissionEnd(): boolean {
+    if (this.missionEnded || this.replay) return this.missionEnded;
     const objectivesDone = this.targets.objectivesDone + this.gates.passedCount;
     const objectivesTotal = this.targets.objectivesTotal + this.gates.total;
     const outcome = evaluateMission({
@@ -547,7 +595,9 @@ export class Game {
       }
       saveMissionResult(this.mission.id, outcome);
       this.menu.showResult(this.mission, outcome, this.missionCredits);
+      return true;
     }
+    return false;
   }
 
   private updateVehicles(dt: number): void {
@@ -597,8 +647,17 @@ export class Game {
 
     if (actions.menu) {
       if (this.paused) {
-        if (this.started && !this.missionEnded) this.resume();
+        if (this.started && !this.missionEnded && (this.menu.page === 'pause' || this.menu.page === 'deploy')) {
+          if (this.menu.page === 'deploy') this.respawn();
+          this.resume();
+        }
       } else this.pause();
+    }
+    // Na ekranie wyboru drona po śmierci: ✕ / Spacja natychmiast wypuszcza drona!
+    if (this.paused && this.menu.page === 'deploy' && actions.arm) {
+      this.respawn();
+      this.resume();
+      this.osd.flash(`GOTOWY: ${this.currentFrame().shortName} | ${this.currentWarhead().shortName}`, 1.4);
     }
     this.menu.updateLive(this.input.getGamepad(), sticks);
 
@@ -631,7 +690,9 @@ export class Game {
           this.dronesUsed++;
           this.effects.explode(d.pos, 0.7);
           this.audio.crash();
-          this.osd.flash('STRĄCONY PRZEZ OSTRZAŁ KM! - ✕ / SPACJA = nowy dron', 4);
+          this.lastLossReason = 'DRON STRĄCONY PRZEZ OSTRZAŁ KM';
+          this.crashDelay = 1.25;
+          this.osd.flash('STRĄCONY PRZEZ OSTRZAŁ KM!', 1.5);
         }
       }
 
@@ -699,8 +760,15 @@ export class Game {
         this.replay.timer += dt;
         this.replay.angle += dt * 0.35;
         if (actions.arm || actions.respawn || this.replay.timer >= this.replay.duration) {
-          this.respawn();
-          this.checkMissionEnd();
+          this.replay = null;
+          this.openPostDeathDeploy(this.lastLossReason || 'WYBIERZ KOLEJNEGO DRONA');
+        }
+        this.audio.update(0, 0, 0, false, this.settings.volume);
+      } else if (this.crashDelay > 0) {
+        this.crashDelay -= dt;
+        if (actions.arm || actions.respawn || this.crashDelay <= 0) {
+          this.crashDelay = 0;
+          this.openPostDeathDeploy(this.lastLossReason || 'DRON ROZBITY');
         }
         this.audio.update(0, 0, 0, false, this.settings.volume);
       } else {
@@ -760,7 +828,9 @@ export class Game {
               d.motorOutput = 0;
               this.dronesUsed++;
               this.audio.crash();
-              this.osd.flash(`ZERWANO ŚWIATŁOWÓD (${fiberMax} m)! - ✕ / SPACJA = nowy dron`, 4);
+              this.lastLossReason = `ZERWANO ŚWIATŁOWÓD (${fiberMax} m)`;
+              this.crashDelay = 1.25;
+              this.osd.flash(`ZERWANO ŚWIATŁOWÓD (${fiberMax} m)!`, 1.5);
               hitTriggered = true;
               break;
             }
@@ -887,6 +957,14 @@ export class Game {
       replayTitle: inReplayView && this.replay ? this.replay.title : '',
       replaySub: inReplayView && this.replay ? this.replay.sub : '',
     });
+
+    const showPayload =
+      this.view === 'fpv' && !this.dropCam && !inReplayView && d.state !== 'crashed' && !this.paused;
+    this.payloadRig.group.visible = showPayload;
+    if (showPayload) {
+      const vib = d.state === 'armed' ? Math.sin(this.time * 95) * 0.0006 * (0.3 + d.motorOutput) : 0;
+      this.payloadRig.group.position.set(0, vib, 0);
+    }
 
     this.osd.updateMarkers(
       this.camera,
