@@ -149,18 +149,20 @@ export class Effects {
     }
   }
 
-  emitSmoke(pos: THREE.Vector3, burning: boolean): void {
+  emitSmoke(pos: THREE.Vector3, burning: boolean, wind?: THREE.Vector3): void {
     const jitterX = (Math.random() - 0.5) * 0.8;
     const jitterZ = (Math.random() - 0.5) * 0.8;
     const p = pos.clone();
     p.x += jitterX;
     p.z += jitterZ;
+    const wx = wind ? wind.x * 0.65 : 0.6;
+    const wz = wind ? wind.z * 0.65 : 0;
 
     this.spawn(
       p,
-      (Math.random() - 0.5) * 1.2 + 0.6,
+      (Math.random() - 0.5) * 1.2 + wx,
       burning ? 3.5 + Math.random() * 2.0 : 2.0 + Math.random() * 1.2,
-      (Math.random() - 0.5) * 1.2,
+      (Math.random() - 0.5) * 1.2 + wz,
       burning ? 3.2 : 2.2,
       burning ? 0.9 : 0.55,
       burning ? 4.2 : 2.4,

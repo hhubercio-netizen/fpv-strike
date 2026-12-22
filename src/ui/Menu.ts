@@ -2,13 +2,16 @@ import { cloneSettings, defaultSettings, type Settings } from '../core/settings'
 import type { Sticks } from '../input/Input';
 import { bfRate } from '../drone/rates';
 import { WARHEADS, WARHEAD_ORDER } from '../combat/warheads';
+import { MISSIONS, loadProgress } from '../missions/MissionManager';
+import type { MissionDef, MissionOutcome } from '../missions/types';
 
 interface MenuHandlers {
-  onStart(): void;
+  onStart(mission: MissionDef): void;
+  onResume(): void;
   onChange(s: Settings): void;
 }
 
-type Page = 'main' | 'settings' | 'controls';
+type Page = 'main' | 'settings' | 'controls' | 'result';
 
 const CHANNELS = [
   ['throttle', 'Gaz'],
@@ -22,6 +25,8 @@ export class Menu {
   visible = true;
   private page: Page = 'main';
   private started = false;
+  private selectedMissionId = MISSIONS[0].id;
+  private lastOutcome: { mission: MissionDef; outcome: MissionOutcome } | null = null;
   private axisBars: HTMLDivElement[] = [];
   private chanBars: Record<string, HTMLDivElement> = {};
   private padLabel: HTMLDivElement | null = null;
@@ -41,6 +46,15 @@ export class Menu {
     this.started = started;
     this.visible = true;
     this.page = 'main';
+    this.root.style.display = '';
+    this.render();
+  }
+
+  showResult(mission: MissionDef, outcome: MissionOutcome): void {
+    this.started = false;
+    this.visible = true;
+    this.lastOutcome = { mission, outcome };
+    this.page = 'result';
     this.root.style.display = '';
     this.render();
   }
@@ -74,31 +88,72 @@ export class Menu {
     this.padLabel = null;
     if (this.page === 'main') this.renderMain();
     else if (this.page === 'settings') this.renderSettings();
+    else if (this.page === 'result') this.renderResult();
     else this.renderControls();
   }
 
+  private currentMission(): MissionDef {
+    return MISSIONS.find((m) => m.id === this.selectedMissionId) ?? MISSIONS[0];
+  }
+
   private renderMain(): void {
+    const m = this.currentMission();
+    const prog = loadProgress();
     const w = WARHEADS[this.settings.warhead];
     const wOpts = WARHEAD_ORDER.map(
       (id) =>
         `<option value="${id}" ${id === this.settings.warhead ? 'selected' : ''}>${WARHEADS[id].name} (+${WARHEADS[id].mass} kg)</option>`,
     ).join('');
-    this.root.innerHTML = `
-      <div class="panel main">
-        <h1>FPV STRIKE</h1>
-        <p class="sub">Etap 2 &mdash; cele, głowice i trafienia</p>
-        <div class="warhead-pick">
-          <label>Głowica:
-            <select data-key="warhead">${wOpts}</select>
-          </label>
-          <p class="hint" id="wh-desc">${w.description}</p>
-        </div>
-        <button data-act="start" class="big">${this.started ? 'WRÓĆ DO LOTU' : 'LEĆ'}</button>
-        <button data-act="settings">USTAWIENIA</button>
-        <button data-act="controls">STEROWANIE</button>
-        <div class="pad-status"></div>
+    const missionCards = MISSIONS.map((mis) => {
+      const p = prog[mis.id];
+      const stars = p ? '★'.repeat(p.stars) + '☆'.repeat(3 - p.stars) : '☆☆☆';
+      const active = mis.id === m.id ? 'active' : '';
+      return `<div class="mcard ${active}" data-mission="${mis.id}">
+        <div class="mcard-top"><strong>${mis.title}</strong><span class="stars">${stars}</span></div>
+        <div class="mcard-meta">Wiatr ${mis.windSpeed} m/s • ${mis.droneStock > 0 ? `${mis.droneStock} dronów` : 'Bez limitu'}</div>
       </div>`;
+    }).join('');
+
+    this.root.innerHTML = `
+      <div class="panel main-wide">
+        <h1>FPV STRIKE</h1>
+        <p class="sub">Etap 3 &mdash; misje, konwoje, WRE, przechwytywanie i wiatr</p>
+        <div class="cols">
+          <div>
+            <h3>Wybierz misję</h3>
+            <div class="mlist">${missionCards}</div>
+          </div>
+          <div class="briefing">
+            <h3>${m.title}</h3>
+            <p class="hint">${m.description}</p>
+            <p class="hint">Zalecana głowica: <strong>${WARHEADS[m.recommendedWarhead].name}</strong></p>
+            <div class="warhead-pick">
+              <label>Głowica:
+                <select data-key="warhead">${wOpts}</select>
+              </label>
+              <p class="hint" id="wh-desc">${w.description}</p>
+            </div>
+            ${this.started ? '<button data-act="resume" class="big">WRÓĆ DO LOTU</button>' : ''}
+            <button data-act="start" class="${this.started ? '' : 'big'}">${this.started ? 'START WYBRANEJ MISJI' : 'START MISJI'}</button>
+            <div class="btn-row">
+              <button data-act="settings">USTAWIENIA</button>
+              <button data-act="controls">STEROWANIE</button>
+            </div>
+            <div class="pad-status"></div>
+          </div>
+        </div>
+      </div>`;
+
     this.padLabel = this.root.querySelector('.pad-status');
+    this.root.querySelectorAll<HTMLElement>('[data-mission]').forEach((card) => {
+      card.addEventListener('click', () => {
+        this.selectedMissionId = card.dataset.mission!;
+        const selM = this.currentMission();
+        this.settings.warhead = selM.recommendedWarhead;
+        this.changed();
+        this.render();
+      });
+    });
     const sel = this.root.querySelector<HTMLSelectElement>('[data-key="warhead"]');
     sel?.addEventListener('input', () => {
       this.settings.warhead = sel.value as Settings['warhead'];
@@ -106,6 +161,32 @@ export class Menu {
       if (desc) desc.textContent = WARHEADS[this.settings.warhead].description;
       this.changed();
     });
+    this.bindNav();
+  }
+
+  private renderResult(): void {
+    const res = this.lastOutcome;
+    if (!res) {
+      this.go('main');
+      return;
+    }
+    const { mission, outcome } = res;
+    const won = outcome.status === 'won';
+    const stars = won ? '★'.repeat(outcome.stars) + '☆'.repeat(3 - outcome.stars) : '☆☆☆';
+    const nextIdx = MISSIONS.findIndex((x) => x.id === mission.id) + 1;
+    const hasNext = won && nextIdx < MISSIONS.length;
+
+    this.root.innerHTML = `
+      <div class="panel main">
+        <h1 class="${won ? 'win' : 'lose'}">${won ? 'MISJA WYKONANA' : 'MISJA NIEUDANA'}</h1>
+        <p class="sub">${mission.title}</p>
+        <div class="result-stars">${stars}</div>
+        <p class="hint">${outcome.reason}</p>
+        <p class="hint">Czas: ${Math.floor(outcome.timeSec)} s • Zużyte drony: ${outcome.dronesUsed}</p>
+        ${hasNext ? `<button data-act="next" class="big">NASTĘPNA MISJA</button>` : ''}
+        <button data-act="start" class="${hasNext ? '' : 'big'}">POWTÓRZ MISJĘ</button>
+        <button data-act="main">MENU GŁÓWNE</button>
+      </div>`;
     this.bindNav();
   }
 
@@ -273,8 +354,18 @@ export class Menu {
     this.root.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((b) => {
       b.addEventListener('click', () => {
         const act = b.dataset.act;
-        if (act === 'start') this.h.onStart();
-        else if (act === 'reset') {
+        if (act === 'start') this.h.onStart(this.currentMission());
+        else if (act === 'resume') this.h.onResume();
+        else if (act === 'next') {
+          const idx = MISSIONS.findIndex((x) => x.id === this.selectedMissionId);
+          if (idx >= 0 && idx + 1 < MISSIONS.length) {
+            this.selectedMissionId = MISSIONS[idx + 1].id;
+            const nextM = this.currentMission();
+            this.settings.warhead = nextM.recommendedWarhead;
+            this.changed();
+            this.h.onStart(nextM);
+          }
+        } else if (act === 'reset') {
           Object.assign(this.settings, cloneSettings(defaultSettings));
           this.changed();
           this.render();

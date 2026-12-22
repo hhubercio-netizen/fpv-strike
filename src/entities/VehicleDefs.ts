@@ -1,12 +1,19 @@
 import type { HitZoneDef } from '../combat/damage';
 
-export type VehicleKind = 'car' | 'moto' | 'truck' | 'ifv' | 'tank';
+export type VehicleKind = 'car' | 'moto' | 'truck' | 'ifv' | 'tank' | 'jammer';
+export type VehicleBehavior = 'static' | 'convoy' | 'patrol' | 'flee';
 
 export interface VehicleDef {
   kind: VehicleKind;
   name: string;
   maxHp: number;
   armored: boolean;
+  /** Prędkość bazowa (m/s). */
+  speed: number;
+  /** Czy pojazd prowadzi ostrzał z KM do drona. */
+  hasMg?: boolean;
+  /** Promień zakłóceń WRE (m), jeśli to jammer. */
+  jamRadius?: number;
   /** Promień otaczającej sfery (szybki broadphase). */
   boundRadius: number;
   /** Wysokość środka pojazdu nad terenem (do markerów i kamery powtórki). */
@@ -25,6 +32,7 @@ export const VEHICLE_DEFS: Record<VehicleKind, VehicleDef> = {
     name: 'MOTOCYKL',
     maxHp: 35,
     armored: false,
+    speed: 19,
     boundRadius: 1.6,
     centerY: 0.75,
     deathBlastScale: 0.7,
@@ -38,6 +46,7 @@ export const VEHICLE_DEFS: Record<VehicleKind, VehicleDef> = {
     name: 'PICKUP',
     maxHp: 65,
     armored: false,
+    speed: 16,
     boundRadius: 2.9,
     centerY: 0.9,
     deathBlastScale: 1.05,
@@ -52,6 +61,7 @@ export const VEHICLE_DEFS: Record<VehicleKind, VehicleDef> = {
     name: 'CIĘŻARÓWKA',
     maxHp: 95,
     armored: false,
+    speed: 11,
     boundRadius: 4.5,
     centerY: 1.55,
     deathBlastScale: 1.55,
@@ -77,6 +87,8 @@ export const VEHICLE_DEFS: Record<VehicleKind, VehicleDef> = {
     name: 'BWP',
     maxHp: 145,
     armored: true,
+    speed: 10.5,
+    hasMg: true,
     boundRadius: 4.1,
     centerY: 1.3,
     deathBlastScale: 1.65,
@@ -93,6 +105,8 @@ export const VEHICLE_DEFS: Record<VehicleKind, VehicleDef> = {
     name: 'CZOŁG',
     maxHp: 185,
     armored: true,
+    speed: 8.5,
+    hasMg: true,
     boundRadius: 4.8,
     centerY: 1.55,
     deathBlastScale: 2.1,
@@ -165,6 +179,23 @@ export const VEHICLE_DEFS: Record<VehicleKind, VehicleDef> = {
         multiplier: 1.75,
         armored: true,
       },
+    ],
+  },
+  jammer: {
+    kind: 'jammer',
+    name: 'STACJA WRE',
+    maxHp: 85,
+    armored: false,
+    speed: 0,
+    jamRadius: 250,
+    boundRadius: 4.6,
+    centerY: 2.2,
+    deathBlastScale: 1.5,
+    smokeOffset: [0, 2.2, 0.5],
+    zones: [
+      { id: 'antenna', label: 'ANTENA WRE', cx: 0, cy: 3.9, cz: 0.4, hx: 1.2, hy: 1.4, hz: 1.2, multiplier: 1.8 },
+      { id: 'shelter', label: 'GENERATOR / KONTENER', cx: 0, cy: 1.6, cz: 0.4, hx: 1.4, hy: 1.25, hz: 2.4, multiplier: 1.35 },
+      { id: 'cab', label: 'KABINA', cx: 0, cy: 1.4, cz: -2.4, hx: 1.25, hy: 1.1, hz: 1.2, multiplier: 1.1 },
     ],
   },
 };

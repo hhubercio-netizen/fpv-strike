@@ -7,7 +7,7 @@ import {
   type VehicleState,
 } from '../combat/damage';
 import type { WarheadSpec } from '../combat/warheads';
-import { VEHICLE_DEFS, type VehicleDef, type VehicleKind } from './VehicleDefs';
+import { VEHICLE_DEFS, type VehicleBehavior, type VehicleDef, type VehicleKind } from './VehicleDefs';
 
 const _local = new THREE.Vector3();
 const _world = new THREE.Vector3();
@@ -48,17 +48,42 @@ export class Vehicle {
 
   hp: number;
   state: VehicleState = 'intact';
+  behavior: VehicleBehavior;
+  /** Kierunek jazdy po drodze (+1 = wschód, -1 = zachód). */
+  roadDir = 1;
+  /** Czy cel uciekł poza strefę misji. */
+  escaped = false;
+  /** Czy to cel kluczowy misji. */
+  objective = true;
   smokeTimer = 0;
   /** Czas do wtórnej eksplozji (sekundy), > 0 gdy uzbrojona. */
   secondaryTimer = 0;
+  /** Cooldown ostrzału z KM. */
+  fireCooldown = 1.5;
+  /** Faza zygzaka przy ucieczce. */
+  private fleePhase = Math.random() * 6.28;
+  private dish: THREE.Object3D | null = null;
 
   private paintMats: THREE.MeshLambertMaterial[] = [];
   private originalColors: number[] = [];
 
-  constructor(id: number, kind: VehicleKind, x: number, y: number, z: number, yaw: number) {
+  constructor(
+    id: number,
+    kind: VehicleKind,
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    behavior: VehicleBehavior = 'static',
+    roadDir = 1,
+    objective = true,
+  ) {
     this.id = id;
     this.def = VEHICLE_DEFS[kind];
     this.hp = this.def.maxHp;
+    this.behavior = behavior;
+    this.roadDir = roadDir;
+    this.objective = objective;
 
     this.group.position.set(x, y, z);
     this.group.rotation.y = yaw;
@@ -153,6 +178,34 @@ export class Vehicle {
       g.add(cyl(0.06, 0.08, 2.8, 8, darkMetal, 0, 1.92, -2.0, Math.PI / 2, 0));
       // kratka silnika z tyłu
       g.add(box(1.9, 0.12, 1.2, dark, 0, 1.56, 2.15));
+      return;
+    }
+
+    if (kind === 'jammer') {
+      const olive = this.mat(0x4b5636);
+      const shelter = this.mat(0x525d40);
+      const dishMat = this.mat(0xb8bfb0);
+      const chassis = this.mat(0x262924);
+      // podwozie + koła
+      g.add(box(2.2, 0.4, 6.8, chassis, 0, 0.72, 0));
+      for (const sx of [-1.18, 1.18]) {
+        for (const sz of [-2.4, 0.7, 2.15]) {
+          g.add(cyl(0.54, 0.54, 0.36, 12, rubber, sx, 0.54, sz, 0, Math.PI / 2));
+        }
+      }
+      // kabina
+      g.add(box(2.2, 1.45, 1.6, olive, 0, 1.65, -2.25));
+      g.add(box(2.05, 0.52, 1.66, glass, 0, 1.9, -2.28));
+      // kontener WRE
+      g.add(box(2.45, 1.85, 4.1, shelter, 0, 1.85, 0.85));
+      // maszt + obracana antena WRE
+      g.add(cyl(0.12, 0.16, 2.2, 8, darkMetal, 0, 3.6, 0.5));
+      const dishGroup = new THREE.Group();
+      dishGroup.position.set(0, 4.75, 0.5);
+      dishGroup.add(box(1.9, 0.9, 0.14, dishMat, 0, 0, 0));
+      dishGroup.add(box(0.18, 0.18, 0.7, darkMetal, 0, 0, -0.35));
+      g.add(dishGroup);
+      this.dish = dishGroup;
       return;
     }
 
@@ -261,6 +314,23 @@ export class Vehicle {
     this.state = res.nextState;
     this.updateVisualState();
     return res;
+  }
+
+  updateVisual(dt: number): void {
+    if (this.dish && this.state !== 'destroyed') {
+      this.dish.rotation.y += dt * (this.state === 'intact' ? 1.8 : 0.6);
+    }
+  }
+
+  getSpeedFactor(): number {
+    if (this.state === 'destroyed' || this.state === 'immobilized') return 0;
+    if (this.state === 'damaged') return 0.5;
+    return 1.0;
+  }
+
+  stepFleePhase(dt: number): number {
+    this.fleePhase += dt * 2.2;
+    return Math.sin(this.fleePhase);
   }
 
   private updateVisualState(): void {

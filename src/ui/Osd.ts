@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Vehicle } from '../entities/Vehicle';
+import type { EnemyDrone } from '../entities/EnemyDrone';
 
 export interface OsdData {
   state: 'disarmed' | 'armed' | 'crashed';
@@ -13,7 +14,11 @@ export interface OsdData {
   homeDist: number;
   homeAngle: number; // rad, 0 = dom na wprost
   signal: number;
+  jam: number;
+  windSpeed: number;
+  windRelAngle: number; // kierunek wiatru względem dziobu drona
   flightTime: number;
+  timeRemaining: number; // <= 0 jeśli brak limitu
   fps: number;
   input: string;
   view: string;
@@ -21,6 +26,7 @@ export interface OsdData {
   warhead: string;
   targetsDestroyed: number;
   targetsTotal: number;
+  dronesLeft: number; // -1 = bez limitu
   replayTitle: string;
   replaySub: string;
 }
@@ -28,12 +34,17 @@ export interface OsdData {
 const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 const _proj = new THREE.Vector3();
 
+function arrowFor(angle: number): string {
+  const sector = Math.round((((angle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / (Math.PI / 4)) % 8;
+  return ARROWS[sector];
+}
+
 /** OSD w stylu Betaflight + opcjonalne znaczniki celów i baner powtórki uderzenia. */
 export class Osd {
   readonly root: HTMLDivElement;
   private el: Record<string, HTMLDivElement> = {};
   private markersLayer: HTMLDivElement;
-  private markerEls = new Map<number, HTMLDivElement>();
+  private markerEls = new Map<string, HTMLDivElement>();
   private flashUntil = 0;
   private lastUpdate = 0;
 
@@ -48,8 +59,10 @@ export class Osd {
       'rssi',
       'targets',
       'warhead',
+      'wind',
       'bat',
       'mah',
+      'drones',
       'timer',
       'thr',
       'mode',
@@ -82,6 +95,11 @@ export class Osd {
     this.markersLayer.style.display = v ? '' : 'none';
   }
 
+  clearMarkers(): void {
+    this.markersLayer.innerHTML = '';
+    this.markerEls.clear();
+  }
+
   update(d: OsdData): void {
     const now = performance.now();
     this.el.flash.style.display = now < this.flashUntil ? '' : 'none';
@@ -96,36 +114,51 @@ export class Osd {
     if (now - this.lastUpdate < 50) return;
     this.lastUpdate = now;
 
-    const rssi = Math.round(d.signal * 99);
-    this.el.rssi.textContent = `RSSI ${String(rssi).padStart(2, '0')}  LQ ${d.signal > 0.08 ? 100 : Math.round(d.signal * 1000)}`;
-    this.el.rssi.classList.toggle('blink', d.signal < 0.25);
+    const effSignal = Math.max(0, d.signal * (1 - d.jam * 0.85));
+    const rssi = Math.round(effSignal * 99);
+    this.el.rssi.textContent = `RSSI ${String(rssi).padStart(2, '0')}  LQ ${effSignal > 0.08 ? 100 : Math.round(effSignal * 1000)}`;
+    this.el.rssi.classList.toggle('blink', effSignal < 0.25 || d.jam > 0.35);
     this.el.targets.textContent = `CELE ${d.targetsDestroyed}/${d.targetsTotal}`;
     this.el.warhead.textContent = `GŁOWICA ${d.warhead}`;
+    this.el.wind.textContent =
+      d.windSpeed > 0.4 ? `WIATR ${arrowFor(d.windRelAngle)} ${d.windSpeed.toFixed(1)} M/S` : 'WIATR 0 M/S';
+
     this.el.bat.textContent = `${d.voltage.toFixed(1)}V  ${d.cellVoltage.toFixed(2)}V/C`;
     this.el.bat.classList.toggle('blink', d.cellVoltage < 3.4);
     this.el.mah.textContent = `${Math.round(d.mah)} MAH`;
-    const t = Math.floor(d.flightTime);
-    this.el.timer.textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+    this.el.drones.textContent = d.dronesLeft < 0 ? 'DRONY ∞' : `DRONY ${d.dronesLeft}`;
+    this.el.drones.classList.toggle('blink', d.dronesLeft === 1);
+
+    const t = Math.floor(d.timeRemaining > 0 ? d.timeRemaining : d.flightTime);
+    const prefix = d.timeRemaining > 0 ? 'T-' : '';
+    this.el.timer.textContent = `${prefix}${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
     this.el.thr.textContent = `THR ${String(Math.round(d.throttle * 100)).padStart(3, ' ')}%`;
     this.el.mode.textContent = d.mode;
     this.el.speed.textContent = `${Math.round(d.speedKmh)} KM/H`;
     this.el.alt.textContent = `ALT ${d.altitude.toFixed(1)} M`;
-    const sector = Math.round((((d.homeAngle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / (Math.PI / 4)) % 8;
-    this.el.home.textContent = `${ARROWS[sector]} ${Math.round(d.homeDist)} M`;
+    this.el.home.textContent = `${arrowFor(d.homeAngle)} ${Math.round(d.homeDist)} M`;
 
     let warn = '';
     if (d.replayTitle) warn = '';
     else if (d.state === 'disarmed') warn = 'DISARMED';
     else if (d.state === 'crashed') warn = 'ROZBITY';
+    else if (d.jam > 0.22) warn = 'ZAKŁÓCENIA WRE!';
     else if (d.cellVoltage < 3.3) warn = 'LOW BATTERY';
-    else if (d.signal < 0.2) warn = 'SLABY SYGNAL';
+    else if (d.signal < 0.2) warn = 'SŁABY SYGNAŁ';
     this.el.warn.textContent = warn;
+    this.el.warn.classList.toggle('blink', d.jam > 0.22);
 
     this.el.info.textContent = `${d.view} | KAM ${d.tilt}° | ${d.input} | ${d.fps} FPS`;
   }
 
-  /** Rysuje znaczniki 2D nad żywymi celami (można wyłączyć klawiszem H). */
-  updateMarkers(camera: THREE.Camera, vehicles: Vehicle[], dronePos: THREE.Vector3, enabled: boolean): void {
+  /** Rysuje znaczniki 2D nad żywymi pojazdami i wrogimi dronami (klawisz H). */
+  updateMarkers(
+    camera: THREE.Camera,
+    vehicles: Vehicle[],
+    enemyDrones: EnemyDrone[],
+    dronePos: THREE.Vector3,
+    enabled: boolean,
+  ): void {
     if (!enabled) {
       this.markersLayer.style.display = 'none';
       return;
@@ -134,36 +167,59 @@ export class Osd {
     const w = window.innerWidth;
     const h = window.innerHeight;
 
-    for (const v of vehicles) {
-      let el = this.markerEls.get(v.id);
+    const place = (key: string, worldPos: THREE.Vector3, text: string, cls: string) => {
+      let el = this.markerEls.get(key);
       if (!el) {
         el = document.createElement('div');
-        el.className = 'marker';
         this.markersLayer.appendChild(el);
-        this.markerEls.set(v.id, el);
+        this.markerEls.set(key, el);
       }
-      if (v.state === 'destroyed') {
-        el.style.display = 'none';
-        continue;
-      }
-      v.getWorldCenter(_proj);
-      _proj.y += v.def.centerY + 1.0;
-      const dist = _proj.distanceTo(dronePos);
-      _proj.project(camera);
+      _proj.copy(worldPos).project(camera);
       if (_proj.z > 1 || _proj.x < -1.05 || _proj.x > 1.05 || _proj.y < -1.05 || _proj.y > 1.05) {
         el.style.display = 'none';
-        continue;
+        return;
       }
       const sx = (_proj.x * 0.5 + 0.5) * w;
       const sy = (-_proj.y * 0.5 + 0.5) * h;
+      el.className = `marker ${cls}`;
       el.style.display = '';
       el.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -100%)`;
+      el.textContent = text;
+    };
+
+    const hide = (key: string) => {
+      const el = this.markerEls.get(key);
+      if (el) el.style.display = 'none';
+    };
+
+    for (const v of vehicles) {
+      const key = `v-${v.id}`;
+      if (v.state === 'destroyed' || v.escaped) {
+        hide(key);
+        continue;
+      }
+      const p = v.getWorldCenter(new THREE.Vector3());
+      p.y += v.def.centerY + 1.0;
+      const dist = p.distanceTo(dronePos);
       const hpPct = Math.round((v.hp / v.def.maxHp) * 100);
-      el.classList.toggle('damaged', v.state !== 'intact');
-      el.textContent =
+      const cls = v.def.kind === 'jammer' ? 'jammer' : v.state !== 'intact' ? 'damaged' : '';
+      const txt =
         v.state === 'intact'
           ? `◇ ${v.def.name} ${Math.round(dist)}m`
           : `◇ ${v.def.name} ${hpPct}% ${Math.round(dist)}m`;
+      place(key, p, txt, cls);
+    }
+
+    for (const d of enemyDrones) {
+      const key = `d-${d.id}`;
+      if (d.destroyed || d.reachedTarget) {
+        hide(key);
+        continue;
+      }
+      const p = d.pos.clone();
+      p.y += 1.2;
+      const dist = p.distanceTo(dronePos);
+      place(key, p, `✦ ${d.name} ${Math.round(dist)}m`, 'air');
     }
   }
 }

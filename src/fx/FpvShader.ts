@@ -1,11 +1,18 @@
 import * as THREE from 'three';
 
-/** Analogowy obraz FPV: zniekształcenie, aberracja, linie, śnieg, zrywanie obrazu. */
+/**
+ * Analogowy obraz FPV (PAL/600TVL):
+ * - minimalnie "chunky" kwantyzacja pikseli i lekki rozjazd chrominancji,
+ * - dystorsja obiektywu szerokokątnego, linie przeplotu,
+ * - zakłócenia zasięgu (śnieg + zrywanie linii) oraz zakłócenia WRE (pasy RF).
+ */
 export const FpvShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     time: { value: 0 },
     noise: { value: 0 },
+    jam: { value: 0 },
+    chunky: { value: 1.0 },
     resolution: { value: new THREE.Vector2(1, 1) },
   },
   vertexShader: /* glsl */ `
@@ -19,6 +26,8 @@ export const FpvShader = {
     uniform sampler2D tDiffuse;
     uniform float time;
     uniform float noise;
+    uniform float jam;
+    uniform float chunky;
     uniform vec2 resolution;
     varying vec2 vUv;
 
@@ -31,33 +40,67 @@ export const FpvShader = {
     void main() {
       vec2 c = vUv - 0.5;
       float r2 = dot(c, c);
-      vec2 uv = 0.5 + c * (0.94 + 0.12 * r2);
+
+      // Dystorsja szerokokątnego obiektywu FPV (mocniejsza przy trybie FPV)
+      float distAmt = mix(0.06, 0.22, chunky);
+      vec2 uv = 0.5 + c * (1.0 - distAmt * 0.45 + distAmt * r2);
+
+      // Poza kadrem obiektywu = czarny brzeg
+      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+      }
+
+      // Minimalnie "chunky" rozdzielczość analogowej kamery (~520x310)
+      if (chunky > 0.5) {
+        vec2 grid = vec2(520.0, 310.0);
+        uv = (floor(uv * grid) + 0.5) / grid;
+      }
 
       float n = clamp(noise, 0.0, 1.0);
-      float frame = floor(time * 30.0);
-      float line = floor(uv.y * resolution.y / 3.0);
-      float tearSel = step(1.0 - n * 0.6, hash(vec2(line * 0.37, frame)));
-      uv.x += (hash(vec2(line, frame + 7.0)) - 0.5) * 0.08 * n * tearSel;
-      uv.x += sin(uv.y * 40.0 + time * 3.0) * 0.0007;
+      float j = clamp(jam, 0.0, 1.0);
+      float totalN = clamp(max(n, j * 0.9), 0.0, 1.0);
 
-      float ca = 0.0012 + 0.005 * n;
+      float frame = floor(time * 28.0);
+      float line = floor(uv.y * 288.0);
+
+      // Zrywanie linii poziomych (sync tear)
+      float tearSel = step(1.0 - totalN * 0.65, hash(vec2(line * 0.37, frame)));
+      uv.x += (hash(vec2(line, frame + 7.0)) - 0.5) * 0.11 * totalN * tearSel;
+
+      // Falowanie od WRE (charakterystyczne pasy RF)
+      float jamWave = sin(uv.y * 95.0 - time * 26.0) * 0.012 * j;
+      uv.x += jamWave + sin(uv.y * 35.0 + time * 3.0) * 0.0009 * chunky;
+
+      // Aberracja chromatyczna + analogowe rozmycie chrominancji
+      float ca = (0.002 + 0.006 * totalN) * mix(0.4, 1.0, chunky);
       vec3 col;
       col.r = texture2D(tDiffuse, uv + vec2(ca, 0.0)).r;
       col.g = texture2D(tDiffuse, uv).g;
-      col.b = texture2D(tDiffuse, uv - vec2(ca, 0.0)).b;
+      col.b = texture2D(tDiffuse, uv - vec2(ca * 1.2, 0.0)).b;
 
+      // Subtelny analogowy kontrast + lekkie podbicie cieni/bieli
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(lum), col, 1.12 - 0.7 * n);
-      col *= 0.94 + 0.06 * sin(vUv.y * resolution.y * 1.2);
+      col = mix(vec3(lum), col, (1.18 - 0.78 * totalN));
+      col = clamp((col - 0.03) * 1.08, 0.0, 1.0);
 
-      float s = hash(vUv * resolution + vec2(time * 61.0, time * 37.0));
-      float snow = 0.035 + 0.965 * n * n;
-      col = mix(col, vec3(s * 0.9), snow);
+      // Linie przeplotu (scanlines) + rolling bar
+      float scan = 0.92 + 0.08 * sin(vUv.y * 310.0 * 3.14159);
+      float rollBar = 1.0 - 0.05 * exp(-pow(fract(vUv.y - time * 0.18) - 0.5, 2.0) * 80.0);
+      col *= mix(1.0, scan * rollBar, chunky);
 
-      float band = step(0.975 - n * 0.3, hash(vec2(line * 0.11, frame * 1.3)));
-      col = mix(col, vec3(s * 0.8, s * 0.55, s), band * n);
+      // Śnieg analogowy (ziarno w rozdzielczości zbliżonej do kamery)
+      vec2 noiseUv = chunky > 0.5 ? floor(vUv * vec2(480.0, 270.0)) : vUv * resolution;
+      float s = hash(noiseUv + vec2(time * 61.0, time * 37.0));
+      float snow = 0.045 * chunky + 0.955 * totalN * totalN;
+      col = mix(col, vec3(s * 0.92), snow);
 
-      col *= mix(1.0, smoothstep(0.85, 0.25, length(c)), 0.6);
+      // Zakłócenia WRE: kolorowe i białe pasy poziome
+      float jamBand = step(0.86 - j * 0.45, hash(vec2(floor(line * 0.25), frame * 1.7)));
+      col = mix(col, vec3(s * 0.95, s * 0.65, s), jamBand * max(n, j));
+
+      // Winieta gogli FPV
+      col *= mix(1.0, smoothstep(0.82, 0.22, length(c)), 0.7 * chunky);
       gl_FragColor = vec4(col, 1.0);
     }
   `,

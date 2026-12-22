@@ -54,6 +54,8 @@ const _up = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
 const _acc = new THREE.Vector3();
 const _vb = new THREE.Vector3();
+const _vrel = new THREE.Vector3();
+const _zero = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _axis = new THREE.Vector3();
 const _dq = new THREE.Quaternion();
@@ -123,7 +125,7 @@ export class Drone {
     this.motorOutput = 0;
   }
 
-  step(dt: number, s: Sticks, set: Settings): void {
+  step(dt: number, s: Sticks, set: Settings, wind: THREE.Vector3 = _zero): void {
     this.throttle = s.throttle;
     if (this.state === 'crashed') return;
     const armed = this.state === 'armed';
@@ -173,18 +175,23 @@ export class Drone {
     this.cellVoltage = rest - this.current * spec.cellResistance;
     if (armed) this.flightTime += dt;
 
-    // --- siły ---
+    // --- siły (opór względem powietrza z uwzględnieniem wiatru) ---
     _up.set(0, 1, 0).applyQuaternion(this.quat);
     _acc.copy(_up).multiplyScalar(spec.twr * G * this.motorOutput);
     _acc.y -= G;
     _qi.copy(this.quat).invert();
-    _vb.copy(this.vel).applyQuaternion(_qi);
+    _vrel.copy(this.vel).sub(wind);
+    _vb.copy(_vrel).applyQuaternion(_qi);
     const d = spec.drag;
     _vb.set(
       -d.x * _vb.x * Math.abs(_vb.x) - spec.linearDrag * _vb.x,
       -d.y * _vb.y * Math.abs(_vb.y) - spec.linearDrag * _vb.y,
       -d.z * _vb.z * Math.abs(_vb.z) - spec.linearDrag * _vb.z,
     ).applyQuaternion(this.quat);
+    // Wiatr lekko spycha drona nawet przy małej prędkości (dryf)
+    if (!this.onGround && wind.lengthSq() > 0.01) {
+      _acc.addScaledVector(wind, 0.14);
+    }
     _acc.add(_vb);
 
     this.vel.addScaledVector(_acc, dt);

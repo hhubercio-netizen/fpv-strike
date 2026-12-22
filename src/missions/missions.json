@@ -1,0 +1,88 @@
+[
+  {
+    "id": "convoy_ambush",
+    "title": "1. Zasadzka na konwój",
+    "type": "convoy",
+    "description": "Kolumna pojazdów jedzie główną drogą w stronę wioski. Zniszcz pierwszy pojazd, żeby zablokować drogę, a potem wyeliminuj cały konwój zanim ucieknie!",
+    "recommendedWarhead": "heat",
+    "droneStock": 8,
+    "timeLimit": 240,
+    "windSpeed": 5.0,
+    "windDirDeg": 65,
+    "escapeX": 520,
+    "vehicles": [
+      { "kind": "ifv", "anchor": "road", "x": -110, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "truck", "anchor": "road", "x": -145, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "truck", "anchor": "road", "x": -180, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "tank", "anchor": "road", "x": -215, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "car", "anchor": "road", "x": -250, "behavior": "flee", "roadDir": 1, "objective": true }
+    ],
+    "enemyDrones": []
+  },
+  {
+    "id": "ew_strike",
+    "title": "2. Strefa WRE",
+    "type": "ew",
+    "description": "We wiosce działa stacja WRE zakłócająca obraz i sterowanie. Najpierw zniszcz jammer (antenę lub generator), a potem rozbij osłaniające ją BWP i czołg.",
+    "recommendedWarhead": "tandem",
+    "droneStock": 8,
+    "timeLimit": 300,
+    "windSpeed": 6.5,
+    "windDirDeg": 130,
+    "vehicles": [
+      { "kind": "jammer", "anchor": "village_offset", "x": -15, "z": 10, "yaw": 0.4, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "village_offset", "x": -55, "z": -18, "yaw": 1.1, "behavior": "static", "objective": true },
+      { "kind": "tank", "anchor": "village_offset", "x": 35, "z": 24, "yaw": -0.8, "behavior": "static", "objective": true },
+      { "kind": "truck", "anchor": "village_offset", "x": 15, "z": -38, "yaw": 0.2, "behavior": "static", "objective": false }
+    ],
+    "enemyDrones": [
+      { "kind": "recon", "anchor": "village_offset", "x": 0, "z": 0, "altitude": 55, "objective": false }
+    ]
+  },
+  {
+    "id": "air_intercept",
+    "title": "3. Przechwycenie",
+    "type": "intercept",
+    "description": "Nad polami lecą wrogie drony rozpoznawcze i drony-amunicja zmierzające na Twoją pozycję. Weź lekką głowicę FRAG i zestrzel wszystkie zanim dotrą do bazy!",
+    "recommendedWarhead": "frag",
+    "droneStock": 8,
+    "timeLimit": 210,
+    "windSpeed": 4.0,
+    "windDirDeg": 210,
+    "vehicles": [],
+    "enemyDrones": [
+      { "kind": "recon", "anchor": "home_offset", "x": 90, "z": -170, "altitude": 45, "objective": true },
+      { "kind": "recon", "anchor": "home_offset", "x": 210, "z": -240, "altitude": 58, "objective": true },
+      { "kind": "loiter", "anchor": "home_offset", "x": 420, "z": -480, "altitude": 52, "objective": true },
+      { "kind": "loiter", "anchor": "home_offset", "x": 580, "z": -320, "altitude": 46, "objective": true }
+    ]
+  },
+  {
+    "id": "free_hunt",
+    "title": "Wolne polowanie",
+    "type": "free_hunt",
+    "description": "Swobodny lot bez limitu dronów. Strzelnica przed startem, patrole na drodze, stacja WRE we wiosce i wrogie drony na niebie.",
+    "recommendedWarhead": "heat",
+    "droneStock": 0,
+    "timeLimit": 0,
+    "windSpeed": 4.5,
+    "windDirDeg": 50,
+    "vehicles": [
+      { "kind": "car", "anchor": "home_offset", "x": 55, "z": -115, "yaw": 0.3, "behavior": "flee", "objective": true },
+      { "kind": "moto", "anchor": "home_offset", "x": 85, "z": -130, "yaw": -0.5, "behavior": "flee", "objective": true },
+      { "kind": "truck", "anchor": "home_offset", "x": 125, "z": -145, "yaw": 0.9, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "home_offset", "x": 165, "z": -165, "yaw": 1.2, "behavior": "static", "objective": true },
+      { "kind": "tank", "anchor": "home_offset", "x": 205, "z": -185, "yaw": 2.2, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "road", "x": 20, "behavior": "patrol", "roadDir": 1, "objective": true },
+      { "kind": "truck", "anchor": "road", "x": -30, "behavior": "patrol", "roadDir": 1, "objective": true },
+      { "kind": "tank", "anchor": "village_offset", "x": -25, "z": 18, "yaw": 0.7, "behavior": "static", "objective": true },
+      { "kind": "jammer", "anchor": "village_offset", "x": 45, "z": -25, "yaw": -0.9, "behavior": "static", "objective": true },
+      { "kind": "truck", "anchor": "village_offset", "x": 165, "z": 105, "yaw": 1.5, "behavior": "static", "objective": true },
+      { "kind": "tank", "anchor": "village_offset", "x": 145, "z": 150, "yaw": -0.4, "behavior": "static", "objective": true }
+    ],
+    "enemyDrones": [
+      { "kind": "recon", "anchor": "home_offset", "x": 160, "z": -220, "altitude": 52, "objective": true },
+      { "kind": "recon", "anchor": "village_offset", "x": 30, "z": 30, "altitude": 62, "objective": true }
+    ]
+  }
+]

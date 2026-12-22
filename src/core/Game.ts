@@ -4,17 +4,21 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { loadSettings, saveSettings, type Settings } from './settings';
-import { Input } from '../input/Input';
+import { Input, type Sticks } from '../input/Input';
 import { Drone, SPEC_5INCH } from '../drone/Drone';
 import { DroneModel } from '../drone/DroneModel';
 import { World, HALF } from '../world/World';
+import { Wind } from '../world/Wind';
 import { FpvShader } from '../fx/FpvShader';
 import { Effects } from '../fx/Effects';
+import { Tracers } from '../fx/Tracers';
 import { Osd } from '../ui/Osd';
 import { Menu } from '../ui/Menu';
 import { MotorAudio } from '../audio/MotorAudio';
 import { TargetManager, type DetonationReport } from '../entities/TargetManager';
 import { WARHEADS, WARHEAD_ORDER, specWithWarhead } from '../combat/warheads';
+import { MISSIONS, evaluateMission, saveMissionResult } from '../missions/MissionManager';
+import type { MissionDef } from '../missions/types';
 import type { Vehicle } from '../entities/Vehicle';
 
 const PHYSICS_DT = 1 / 240;
@@ -40,14 +44,21 @@ export class Game {
 
   private settings: Settings = loadSettings();
   private world: World;
+  private wind = new Wind();
   private targets: TargetManager;
   private effects = new Effects();
+  private tracers = new Tracers();
   private drone: Drone;
   private model = new DroneModel();
   private input: Input;
   private osd: Osd;
   private menu: Menu;
   private audio = new MotorAudio();
+
+  private mission: MissionDef = MISSIONS[0];
+  private missionElapsed = 0;
+  private dronesUsed = 0;
+  private missionEnded = false;
 
   private view: 'fpv' | 'chase' = 'fpv';
   private paused = true;
@@ -56,12 +67,14 @@ export class Game {
   private last = performance.now();
   private time = 0;
   private signal = 1;
+  private jam = 0;
   private fps = 60;
   private fpsFrames = 0;
   private fpsTime = 0;
   private chasePos = new THREE.Vector3();
   private tiltQ = new THREE.Quaternion();
   private replay: ImpactReplay | null = null;
+  private jammedSticks: Sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -96,10 +109,10 @@ export class Game {
     this.targets = new TargetManager(this.world);
     this.scene.add(this.targets.group);
     this.scene.add(this.effects.group);
+    this.scene.add(this.tracers.group);
     this.scene.add(this.model.group);
 
     this.drone = new Drone(specWithWarhead(SPEC_5INCH, WARHEADS[this.settings.warhead]), this.world);
-    this.respawn();
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -110,13 +123,34 @@ export class Game {
     this.input = new Input(this.settings);
     this.osd = new Osd(container);
     this.menu = new Menu(container, this.settings, {
-      onStart: () => this.resume(),
+      onStart: (m) => this.startMission(m),
+      onResume: () => this.resume(),
       onChange: (s) => this.applySettings(s),
     });
+
+    // Załaduj pierwszą misję w tle dla menu
+    this.setupMission(MISSIONS[0]);
 
     window.addEventListener('resize', () => this.resize());
     this.resize();
     requestAnimationFrame(this.loop);
+  }
+
+  private setupMission(m: MissionDef): void {
+    this.mission = m;
+    this.missionElapsed = 0;
+    this.dronesUsed = 0;
+    this.missionEnded = false;
+    this.wind.configure(m.windSpeed, m.windDirDeg);
+    this.targets.loadMission(m);
+    this.osd.clearMarkers();
+    this.respawn();
+  }
+
+  private startMission(m: MissionDef): void {
+    this.setupMission(m);
+    this.resume();
+    this.osd.flash(m.title.toUpperCase(), 2.2);
   }
 
   private applySettings(s: Settings): void {
@@ -178,16 +212,23 @@ export class Game {
     d.vel.set(0, 0, 0);
     d.angVel.set(0, 0, 0);
     d.motorOutput = 0;
+    this.dronesUsed++;
 
     let blastScale = wh.blastScale;
-    let mainVehicle: Vehicle | null = report.directTarget;
+    let focusPos: THREE.Vector3 | null = null;
     let title = 'DETONACJA GŁOWICY';
     let sub = 'Brak trafienia w cel';
 
-    if (report.directTarget && report.directResult) {
-      const v = report.directTarget;
+    if (report.interceptedDrone) {
+      blastScale = 1.25;
+      focusPos = report.point.clone();
+      title = `PRZECHWYCONO: ${report.interceptedDrone.name}!`;
+      sub = `Zestrzelenie w powietrzu (${wh.shortName}) • ✕ / SPACJA = nowy dron`;
+    } else if (report.directTarget && report.directResult) {
+      const v: Vehicle = report.directTarget;
       const r = report.directResult;
       const hpPct = Math.round((r.hpAfter / r.maxHp) * 100);
+      focusPos = v.getWorldCenter(new THREE.Vector3());
       if (r.nextState === 'destroyed') {
         blastScale = Math.max(blastScale, v.def.deathBlastScale);
         title = `ZNISZCZONO: ${v.def.name}!`;
@@ -200,7 +241,7 @@ export class Game {
       }
     } else if (report.splashHits.length > 0) {
       const best = report.splashHits[0];
-      mainVehicle = best.vehicle;
+      focusPos = best.vehicle.getWorldCenter(new THREE.Vector3());
       const r = best.result;
       const hpPct = Math.round((r.hpAfter / r.maxHp) * 100);
       if (r.nextState === 'destroyed') {
@@ -216,18 +257,37 @@ export class Game {
     this.effects.explode(report.point, blastScale);
     this.audio.explode(blastScale);
 
-    if (mainVehicle) {
-      const focus = mainVehicle.getWorldCenter(new THREE.Vector3());
+    if (focusPos) {
       this.replay = {
         timer: 0,
-        duration: 3.8,
-        focus,
+        duration: 3.4,
+        focus: focusPos,
         angle: Math.random() * Math.PI * 2,
         title,
         sub,
       };
     } else {
       this.osd.flash(`DETONACJA (${wh.shortName}) - ✕ / SPACJA = nowy dron`, 4);
+    }
+  }
+
+  private checkMissionEnd(): void {
+    if (this.missionEnded || this.replay) return;
+    const outcome = evaluateMission({
+      mission: this.mission,
+      objectivesDone: this.targets.objectivesDone,
+      objectivesTotal: this.targets.objectivesTotal,
+      dronesUsed: this.dronesUsed,
+      elapsedSec: this.missionElapsed,
+      escapedCount: this.targets.escapedCount,
+      baseHitCount: this.targets.baseHitCount,
+    });
+    if (outcome.status !== 'playing') {
+      this.missionEnded = true;
+      this.paused = true;
+      this.audio.mute();
+      saveMissionResult(this.mission.id, outcome);
+      this.menu.showResult(this.mission, outcome);
     }
   }
 
@@ -248,7 +308,7 @@ export class Game {
         if (v.smokeTimer <= 0) {
           v.getSmokeWorldPos(_tmp);
           const burning = v.state === 'destroyed';
-          this.effects.emitSmoke(_tmp, burning);
+          this.effects.emitSmoke(_tmp, burning, this.wind.current);
           v.smokeTimer = burning ? 0.16 : v.state === 'immobilized' ? 0.22 : 0.38;
         }
       }
@@ -274,14 +334,28 @@ export class Game {
 
     if (actions.menu) {
       if (this.paused) {
-        if (this.started) this.resume();
+        if (this.started && !this.missionEnded) this.resume();
       } else this.pause();
     }
     this.menu.updateLive(this.input.getGamepad(), sticks);
 
     if (!this.paused) {
+      this.missionElapsed += dt;
+      this.wind.update(dt);
       this.effects.update(dt);
+      this.tracers.update(dt);
       this.updateVehicles(dt);
+
+      const aiRes = this.targets.updateAI(dt, d.pos, d.vel.length(), d.state === 'armed', this.tracers);
+      if (aiRes.droneShotDown && d.state === 'armed' && !this.replay) {
+        d.state = 'crashed';
+        d.vel.set(0, 0, 0);
+        d.motorOutput = 0;
+        this.dronesUsed++;
+        this.effects.explode(d.pos, 0.7);
+        this.audio.crash();
+        this.osd.flash('STRĄCONY PRZEZ OSTRZAŁ KM! - ✕ / SPACJA = nowy dron', 4);
+      }
 
       if (actions.markers) {
         this.settings.targetMarkers = !this.settings.targetMarkers;
@@ -306,6 +380,7 @@ export class Game {
         this.replay.angle += dt * 0.35;
         if (actions.arm || actions.respawn || this.replay.timer >= this.replay.duration) {
           this.respawn();
+          this.checkMissionEnd();
         }
         this.audio.update(0, 0, 0, false, this.settings.volume);
       } else {
@@ -333,19 +408,42 @@ export class Game {
           this.applySettings(this.settings);
         }
 
+        // Zakłócenia WRE na sterowaniu (lekkie szarpanie drążków blisko jammera)
+        this.jam = this.targets.jamIntensity(d.pos);
+        const effSticks = this.jammedSticks;
+        effSticks.throttle = sticks.throttle;
+        effSticks.yaw = sticks.yaw;
+        effSticks.pitch = sticks.pitch;
+        effSticks.roll = sticks.roll;
+        if (this.jam > 0.25 && d.state === 'armed') {
+          const jAmt = (this.jam - 0.25) * 0.38;
+          effSticks.roll += Math.sin(this.time * 23) * jAmt;
+          effSticks.pitch += Math.cos(this.time * 19) * jAmt;
+        }
+
         const wasArmed = d.state === 'armed';
         const wasCrashed = d.state === 'crashed';
+        const wh = WARHEADS[this.settings.warhead];
+        const isFrag = wh.id === 'frag';
+
         this.acc += dt;
         let steps = 0;
         let hitTriggered = false;
         while (this.acc >= PHYSICS_DT && steps < 40) {
-          d.step(PHYSICS_DT, sticks, this.settings);
+          d.step(PHYSICS_DT, effSticks, this.settings, this.wind.current);
           this.acc -= PHYSICS_DT;
           steps++;
           if (d.state === 'armed') {
+            const airHit = this.targets.checkEnemyDroneHit(d.pos, isFrag);
+            if (airHit) {
+              const report = this.targets.detonate(d.pos, wh, null, null, airHit);
+              this.handleDetonation(report);
+              hitTriggered = true;
+              break;
+            }
             const hit = this.targets.checkDroneHit(d.pos, d.spec.radius);
             if (hit) {
-              const report = this.targets.detonate(d.pos, WARHEADS[this.settings.warhead], hit.vehicle, hit.zone);
+              const report = this.targets.detonate(d.pos, wh, hit.vehicle, hit.zone);
               this.handleDetonation(report);
               hitTriggered = true;
               break;
@@ -353,7 +451,6 @@ export class Game {
           }
         }
 
-        // granice mapy
         const lim = HALF - 5;
         if (Math.abs(d.pos.x) > lim || Math.abs(d.pos.z) > lim) {
           d.pos.x = Math.max(-lim, Math.min(lim, d.pos.x));
@@ -362,9 +459,8 @@ export class Game {
           d.vel.z *= -0.3;
         }
 
-        // Jeśli dron rozbił się o ziemię/budynek z uzbrojoną głowicą -> detonacja (odłamki mogą trafić cele obok!)
         if (!hitTriggered && wasArmed && !wasCrashed && d.state === 'crashed') {
-          const report = this.targets.detonate(d.pos, WARHEADS[this.settings.warhead]);
+          const report = this.targets.detonate(d.pos, wh);
           this.handleDetonation(report);
         }
 
@@ -375,25 +471,30 @@ export class Game {
           d.state === 'armed',
           this.settings.volume,
         );
+
+        this.checkMissionEnd();
       }
     }
 
     this.updateCamera(dt);
     this.model.update(d, dt);
 
-    // sygnał i obraz
+    // sygnał, WRE i styl kamery FPV
     this.signal = this.world.signal(d.pos);
+    this.jam = this.targets.jamIntensity(d.pos);
     const u = this.fpvPass.uniforms;
     u.time.value = this.time;
     let noise = Math.pow(Math.max(0, 1 - this.signal), 2.2);
+    const inReplayView = Boolean(this.replay && this.replay.timer >= 0.45);
     if (this.replay) {
-      // Pierwsze 0.45s: zerwanie analogowego wideo, potem czysta kamera powtórki
-      noise = this.replay.timer < 0.45 ? 1 : 0.04;
+      noise = this.replay.timer < 0.45 ? 1 : 0.03;
     } else if (d.state === 'crashed') {
       noise = 1;
     }
     if (!this.replay && this.view === 'chase') noise = d.state === 'crashed' ? 0.3 : 0;
     u.noise.value = noise;
+    u.jam.value = inReplayView || this.view === 'chase' ? 0 : this.jam;
+    u.chunky.value = !inReplayView && this.view === 'fpv' ? 1.0 : 0.0;
 
     // słońce i cienie podążają za kamerą / celem
     const focus = this.replay ? this.replay.focus : d.pos;
@@ -402,7 +503,8 @@ export class Game {
 
     const home = this.world.antenna;
     const toHome = Math.atan2(-(home.x - d.pos.x), -(home.z - d.pos.z));
-    const showReplayBanner = Boolean(this.replay && this.replay.timer >= 0.45);
+    const dronesLeft = this.mission.droneStock > 0 ? Math.max(0, this.mission.droneStock - this.dronesUsed) : -1;
+    const timeRemaining = this.mission.timeLimit > 0 ? Math.max(0, this.mission.timeLimit - this.missionElapsed) : 0;
 
     this.osd.update({
       state: d.state,
@@ -416,21 +518,27 @@ export class Game {
       homeDist: Math.hypot(home.x - d.pos.x, home.z - d.pos.z),
       homeAngle: d.heading - toHome,
       signal: this.signal,
+      jam: this.jam,
+      windSpeed: this.wind.speed,
+      windRelAngle: d.heading - this.wind.angle,
       flightTime: d.flightTime,
+      timeRemaining,
       fps: this.fps,
       input: this.input.source === 'gamepad' ? 'PAD' : 'KLAWIATURA',
       view: this.replay ? 'POWTÓRKA' : this.view === 'fpv' ? 'FPV' : 'KAMERA ZEWN.',
       tilt: this.settings.cameraTilt,
       warhead: WARHEADS[this.settings.warhead].shortName,
-      targetsDestroyed: this.targets.destroyedCount,
-      targetsTotal: this.targets.totalCount,
-      replayTitle: showReplayBanner && this.replay ? this.replay.title : '',
-      replaySub: showReplayBanner && this.replay ? this.replay.sub : '',
+      targetsDestroyed: this.targets.objectivesDone,
+      targetsTotal: this.targets.objectivesTotal,
+      dronesLeft,
+      replayTitle: inReplayView && this.replay ? this.replay.title : '',
+      replaySub: inReplayView && this.replay ? this.replay.sub : '',
     });
 
     this.osd.updateMarkers(
       this.camera,
       this.targets.vehicles,
+      this.targets.enemyDrones,
       d.pos,
       !this.paused && !this.replay && this.settings.targetMarkers,
     );

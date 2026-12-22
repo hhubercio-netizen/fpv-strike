@@ -1,83 +1,258 @@
 import * as THREE from 'three';
 import { Vehicle } from './Vehicle';
-import type { VehicleKind } from './VehicleDefs';
+import { EnemyDrone } from './EnemyDrone';
 import type { DamageResult } from '../combat/damage';
 import type { WarheadSpec } from '../combat/warheads';
-import { roadX, roadZ, type World } from '../world/World';
+import { HALF, roadZ, type World } from '../world/World';
+import type { MissionDef } from '../missions/types';
+import type { Tracers } from '../fx/Tracers';
 
 export interface DetonationReport {
   directTarget: Vehicle | null;
   directResult: DamageResult | null;
+  interceptedDrone: EnemyDrone | null;
   splashHits: { vehicle: Vehicle; result: DamageResult }[];
   point: THREE.Vector3;
 }
 
+const _vpos = new THREE.Vector3();
+
 export class TargetManager {
   readonly group = new THREE.Group();
-  readonly vehicles: Vehicle[] = [];
+  vehicles: Vehicle[] = [];
+  enemyDrones: EnemyDrone[] = [];
   private nextId = 1;
+  private escapeX: number | undefined;
 
-  constructor(private world: World) {
-    this.spawnTestRange();
+  constructor(private world: World) {}
+
+  clear(): void {
+    for (const v of this.vehicles) this.group.remove(v.group);
+    for (const d of this.enemyDrones) this.group.remove(d.group);
+    this.vehicles = [];
+    this.enemyDrones = [];
   }
 
-  private add(kind: VehicleKind, x: number, z: number, yaw: number): Vehicle {
-    const y = this.world.heightAt(x, z);
-    const v = new Vehicle(this.nextId++, kind, x, y, z, yaw);
-    this.vehicles.push(v);
-    this.group.add(v.group);
-    return v;
-  }
-
-  /** Rozmieszcza zróżnicowane cele: strzelnica przed startem, konwój na drodze, wioska i ferma. */
-  private spawnTestRange(): void {
+  loadMission(m: MissionDef): void {
+    this.clear();
+    this.escapeX = m.escapeX;
     const h = this.world.home;
-    const v = this.world.village;
+    const vil = this.world.village;
 
-    // 1. Bliska strzelnica na otwartym polu (120–240m na północ/północny-wschód od startu)
-    this.add('car', h.x + 55, h.z - 115, 0.3);
-    this.add('moto', h.x + 85, h.z - 130, -0.5);
-    this.add('truck', h.x + 125, h.z - 145, 0.9);
-    this.add('ifv', h.x + 165, h.z - 165, 1.2);
-    this.add('tank', h.x + 205, h.z - 185, 2.2); // lekko bokiem/tyłem, łatwiej poćwiczyć weakpointy
+    for (const def of m.vehicles) {
+      let x = 0;
+      let z = 0;
+      let yaw = def.yaw ?? 0;
+      const dir = def.roadDir ?? 1;
 
-    // 2. Kolumna na głównej drodze asfaltowej (w stronę wioski)
-    for (const [offset, kind] of [
-      [-110, 'ifv'],
-      [-70, 'truck'],
-      [-35, 'truck'],
-      [15, 'tank'],
-      [60, 'car'],
-    ] as const) {
-      const x = h.x + 170 + offset;
-      const z = roadZ(x);
-      const ang = Math.atan2(roadZ(x + 2) - roadZ(x - 2), 4);
-      this.add(kind, x, z, -ang + Math.PI / 2);
+      if (def.anchor === 'home_offset') {
+        x = h.x + def.x;
+        z = h.z + (def.z ?? 0);
+      } else if (def.anchor === 'village_offset') {
+        x = vil.x + def.x;
+        z = vil.y + (def.z ?? 0);
+      } else {
+        // 'road'
+        x = h.x + 170 + def.x;
+        z = roadZ(x);
+        const slope = Math.atan2(roadZ(x + 2 * dir) - roadZ(x - 2 * dir), 4 * dir);
+        // -Z jest przodem pojazdu w modelu
+        yaw = Math.atan2(-Math.cos(slope), -Math.sin(slope));
+      }
+
+      const y = this.world.heightAt(x, z);
+      const v = new Vehicle(
+        this.nextId++,
+        def.kind,
+        x,
+        y,
+        z,
+        yaw,
+        def.behavior ?? 'static',
+        dir,
+        def.objective ?? true,
+      );
+      this.vehicles.push(v);
+      this.group.add(v.group);
     }
 
-    // 3. Wioska i skrzyżowanie
-    this.add('tank', v.x - 25, v.y + 18, 0.7);
-    this.add('ifv', v.x + 35, v.y - 22, -1.1);
-    this.add('moto', roadX(v.y + 60) + 4, v.y + 60, 0.1);
-
-    // 4. Ferma przy silosach
-    this.add('truck', v.x + 165, v.y + 105, 1.5);
-    this.add('tank', v.x + 145, v.y + 150, -0.4);
+    for (const ed of m.enemyDrones) {
+      const base = ed.anchor === 'home_offset' ? { x: h.x, z: h.z } : { x: vil.x, z: vil.y };
+      const sx = base.x + ed.x;
+      const sz = base.z + ed.z;
+      const sy = this.world.heightAt(sx, sz) + ed.altitude;
+      const d = new EnemyDrone(
+        this.nextId++,
+        ed.kind,
+        sx,
+        sy,
+        sz,
+        h.x,
+        h.y + 8,
+        h.z,
+        ed.objective ?? true,
+      );
+      this.enemyDrones.push(d);
+      this.group.add(d.group);
+    }
   }
 
-  get destroyedCount(): number {
+  get objectivesDone(): number {
     let n = 0;
-    for (const v of this.vehicles) if (v.state === 'destroyed') n++;
+    for (const v of this.vehicles) if (v.objective && v.state === 'destroyed') n++;
+    for (const d of this.enemyDrones) if (d.objective && d.destroyed) n++;
     return n;
   }
 
-  get totalCount(): number {
-    return this.vehicles.length;
+  get objectivesTotal(): number {
+    let n = 0;
+    for (const v of this.vehicles) if (v.objective) n++;
+    for (const d of this.enemyDrones) if (d.objective) n++;
+    return n;
+  }
+
+  get escapedCount(): number {
+    let n = 0;
+    for (const v of this.vehicles) if (v.objective && v.escaped && v.state !== 'destroyed') n++;
+    return n;
+  }
+
+  get baseHitCount(): number {
+    let n = 0;
+    for (const d of this.enemyDrones) if (d.reachedTarget && !d.destroyed) n++;
+    return n;
+  }
+
+  /** Siła zakłóceń WRE (0..1) w punkcie `pos` od wszystkich żywych stacji jammer. */
+  jamIntensity(pos: THREE.Vector3): number {
+    let maxJam = 0;
+    for (const v of this.vehicles) {
+      if (v.state === 'destroyed' || !v.def.jamRadius) continue;
+      const r = v.def.jamRadius * (v.state === 'damaged' ? 0.65 : 1.0);
+      const d = v.getWorldCenter(_vpos).distanceTo(pos);
+      if (d < r) {
+        const strength = Math.pow(1 - d / r, 1.35);
+        if (strength > maxJam) maxJam = strength;
+      }
+    }
+    return Math.min(1, maxJam);
+  }
+
+  /** Aktualizuje ruch AI pojazdów, wrogich dronów i ostrzał plot/KM. */
+  updateAI(
+    dt: number,
+    dronePos: THREE.Vector3,
+    droneSpeed: number,
+    droneArmed: boolean,
+    tracers: Tracers,
+  ): { aaFired: boolean; droneShotDown: boolean } {
+    let aaFired = false;
+    let droneShotDown = false;
+
+    for (const v of this.vehicles) {
+      v.updateVisual(dt);
+      const spdFactor = v.getSpeedFactor();
+
+      if (spdFactor > 0 && v.behavior !== 'static' && v.def.speed > 0 && !v.escaped) {
+        this.stepVehicleAI(v, dt, spdFactor, dronePos);
+      }
+
+      // Ostrzał z KM / plot do uzbrojonego drona w promieniu < 190m
+      if (droneArmed && v.def.hasMg && v.state !== 'destroyed' && v.state !== 'immobilized') {
+        v.fireCooldown -= dt;
+        const origin = v.getWorldCenter(_vpos);
+        origin.y += 1.0;
+        const dist = origin.distanceTo(dronePos);
+        if (dist < 190 && dist > 10 && v.fireCooldown <= 0) {
+          // Seria 2-3 smug
+          tracers.spawn(origin, dronePos, 0.09);
+          aaFired = true;
+          v.fireCooldown = 0.28 + Math.random() * 0.25;
+          // Szansa na strącenie drona: większa gdy dron leci wolno i blisko
+          const closeness = 1 - dist / 190;
+          const slowness = Math.max(0.15, 1 - droneSpeed / 36);
+          const hitProb = closeness * closeness * slowness * 0.16;
+          if (Math.random() < hitProb) {
+            droneShotDown = true;
+          }
+        }
+      }
+    }
+
+    for (const d of this.enemyDrones) {
+      d.update(dt);
+    }
+
+    return { aaFired, droneShotDown };
+  }
+
+  private stepVehicleAI(v: Vehicle, dt: number, spdFactor: number, dronePos: THREE.Vector3): void {
+    const pos = v.group.position;
+    let spd = v.def.speed * spdFactor;
+
+    if (v.behavior === 'convoy' || v.behavior === 'patrol') {
+      // Sprawdź czy z przodu na drodze nie stoi inny pojazd (np. zniszczony blokujący drogę!)
+      const dir = v.roadDir;
+      for (const other of this.vehicles) {
+        if (other === v) continue;
+        const dx = (other.group.position.x - pos.x) * dir;
+        const dz = Math.abs(other.group.position.z - pos.z);
+        if (dx > 0 && dx < 19 && dz < 7) {
+          // Jeśli pojazd przed nami stoi/jest zniszczony -> zatrzymaj się (zasadzka!)
+          if (other.getSpeedFactor() === 0 || dx < 14) {
+            spd = 0;
+            break;
+          }
+          spd = Math.min(spd, other.def.speed * other.getSpeedFactor());
+        }
+      }
+
+      if (spd > 0) {
+        const nx = pos.x + dir * spd * dt;
+        const nz = roadZ(nx);
+        const dx = nx - pos.x;
+        const dz = nz - pos.z;
+        pos.x = nx;
+        pos.z = nz;
+        pos.y = this.world.heightAt(pos.x, pos.z);
+        v.group.rotation.y = Math.atan2(-dx, -dz);
+
+        if (v.behavior === 'patrol' && Math.abs(pos.x) > 420) {
+          v.roadDir = pos.x > 0 ? -1 : 1;
+        }
+        if (v.behavior === 'convoy' && this.escapeX !== undefined && pos.x >= this.escapeX) {
+          v.escaped = true;
+        }
+      }
+      return;
+    }
+
+    if (v.behavior === 'flee') {
+      const distToDrone = Math.hypot(dronePos.x - pos.x, dronePos.z - pos.z);
+      if (distToDrone < 180) {
+        // Ucieka od drona zygzakiem!
+        const awayX = pos.x - dronePos.x;
+        const awayZ = pos.z - dronePos.z;
+        const len = Math.hypot(awayX, awayZ) || 1;
+        const zig = v.stepFleePhase(dt) * 0.65;
+        const nx = awayX / len;
+        const nz = awayZ / len;
+        const vx = nx - nz * zig;
+        const vz = nz + nx * zig;
+        const vlen = Math.hypot(vx, vz) || 1;
+        const moveX = (vx / vlen) * spd * 1.15 * dt;
+        const moveZ = (vz / vlen) * spd * 1.15 * dt;
+        const lim = HALF - 60;
+        pos.x = Math.max(-lim, Math.min(lim, pos.x + moveX));
+        pos.z = Math.max(-lim, Math.min(lim, pos.z + moveZ));
+        pos.y = this.world.heightAt(pos.x, pos.z);
+        v.group.rotation.y = Math.atan2(-moveX, -moveZ);
+      }
+    }
   }
 
   /** Sprawdza czy dron uderzył w którykolwiek pojazd. */
   checkDroneHit(pos: THREE.Vector3, radius: number): { vehicle: Vehicle; zone: ReturnType<Vehicle['testHit']> } | null {
-    // Używamy nieco większego promienia detonacji (0.45m) jak wąsy zapalnika FPV
     const triggerR = Math.max(radius, 0.45);
     for (const v of this.vehicles) {
       const z = v.testHit(pos, triggerR);
@@ -86,13 +261,29 @@ export class TargetManager {
     return null;
   }
 
-  /** Detonuje głowicę w punkcie `point`, opcjonalnie z trafieniem bezpośrednim w `directVehicle`. */
+  /** Sprawdza przechwycenie wrogiego drona w powietrzu (zbliżeniowo). */
+  checkEnemyDroneHit(pos: THREE.Vector3, isFrag: boolean): EnemyDrone | null {
+    for (const d of this.enemyDrones) {
+      if (d.destroyed || d.reachedTarget) continue;
+      if (d.pos.distanceTo(pos) <= d.getInterceptRadius(isFrag)) {
+        return d;
+      }
+    }
+    return null;
+  }
+
+  /** Detonuje głowicę w punkcie `point`. */
   detonate(
     point: THREE.Vector3,
     warhead: WarheadSpec,
     directVehicle: Vehicle | null = null,
     directZone: ReturnType<Vehicle['testHit']> = null,
+    interceptedDrone: EnemyDrone | null = null,
   ): DetonationReport {
+    if (interceptedDrone) {
+      interceptedDrone.destroy();
+    }
+
     let directResult: DamageResult | null = null;
     if (directVehicle && directZone) {
       directResult = directVehicle.applyDirectHit(warhead, directZone);
@@ -108,6 +299,7 @@ export class TargetManager {
     return {
       directTarget: directVehicle,
       directResult,
+      interceptedDrone,
       splashHits,
       point: point.clone(),
     };

@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { MISSIONS, evaluateMission } from './MissionManager';
+import { Wind } from '../world/Wind';
+import { Drone, SPEC_5INCH, type CollisionHit, type Environment } from '../drone/Drone';
+import { cloneSettings, defaultSettings } from '../core/settings';
+
+const flat: Environment = {
+  heightAt: () => 0,
+  normalAt: (_x, _z, out) => out.set(0, 1, 0),
+  collide: (_p: THREE.Vector3, _r: number, _o: CollisionHit) => false,
+};
+
+describe('missions', () => {
+  it('loads 4 valid missions from JSON', () => {
+    expect(MISSIONS.length).toBe(4);
+    for (const m of MISSIONS) {
+      expect(m.id.length).toBeGreaterThan(0);
+      expect(m.vehicles.length + m.enemyDrones.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('awards 3 stars on fast, efficient win', () => {
+    const convoy = MISSIONS[0];
+    const res = evaluateMission({
+      mission: convoy,
+      objectivesDone: 5,
+      objectivesTotal: 5,
+      dronesUsed: 5,
+      elapsedSec: 90,
+      escapedCount: 0,
+      baseHitCount: 0,
+    });
+    expect(res.status).toBe('won');
+    expect(res.stars).toBe(3);
+  });
+
+  it('loses if convoy escapes, base is hit, or drones run out', () => {
+    const convoy = MISSIONS[0];
+    expect(
+      evaluateMission({
+        mission: convoy,
+        objectivesDone: 2,
+        objectivesTotal: 5,
+        dronesUsed: 3,
+        elapsedSec: 60,
+        escapedCount: 1,
+        baseHitCount: 0,
+      }).status,
+    ).toBe('lost');
+
+    expect(
+      evaluateMission({
+        mission: convoy,
+        objectivesDone: 2,
+        objectivesTotal: 5,
+        dronesUsed: 3,
+        elapsedSec: 60,
+        escapedCount: 0,
+        baseHitCount: 1,
+      }).status,
+    ).toBe('lost');
+
+    expect(
+      evaluateMission({
+        mission: convoy,
+        objectivesDone: 2,
+        objectivesTotal: 5,
+        dronesUsed: convoy.droneStock,
+        elapsedSec: 60,
+        escapedCount: 0,
+        baseHitCount: 0,
+      }).status,
+    ).toBe('lost');
+  });
+});
+
+describe('wind physics', () => {
+  it('wind pushes hovering drone laterally', () => {
+    const wind = new Wind();
+    wind.configure(8, 90); // wieje w osi -X
+    const d = new Drone(SPEC_5INCH, flat);
+    const s = cloneSettings(defaultSettings);
+    d.reset(new THREE.Vector3(0, 30, 0), 0);
+    const hover = Math.sqrt(1 / SPEC_5INCH.twr);
+    d.step(1 / 240, { throttle: 0, yaw: 0, pitch: 0, roll: 0 }, s);
+    d.tryArm();
+    for (let i = 0; i < 240; i++) {
+      d.step(1 / 240, { throttle: hover, yaw: 0, pitch: 0, roll: 0 }, s, wind.current);
+    }
+    expect(d.pos.x).toBeLessThan(-0.5);
+  });
+});
