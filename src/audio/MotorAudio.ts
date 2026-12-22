@@ -80,6 +80,39 @@ export class MotorAudio {
     src.stop(ctx.currentTime + 0.7);
   }
 
+  explode(scale = 1): void {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const dur = Math.min(2.2, 1.0 + scale * 0.5);
+
+    // Basowe uderzenie
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(95, now);
+    sub.frequency.exponentialRampToValueAtTime(24, now + dur * 0.6);
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(Math.min(1, 0.7 * scale), now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.7);
+    sub.connect(subGain).connect(this.master);
+    sub.start(now);
+    sub.stop(now + dur);
+
+    // Szum detonacji
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2200, now);
+    lp.frequency.exponentialRampToValueAtTime(160, now + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(Math.min(1, 0.85 * scale), now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(lp).connect(g).connect(this.master);
+    src.start(now);
+    src.stop(now + dur + 0.05);
+  }
+
   mute(): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;

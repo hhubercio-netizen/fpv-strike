@@ -16,6 +16,8 @@ export interface Actions {
   tiltUp: boolean;
   tiltDown: boolean;
   menu: boolean;
+  warhead: boolean;
+  markers: boolean;
 }
 
 /** Indeksy przycisków w standardowym mapowaniu (PS4/Xbox). */
@@ -29,6 +31,8 @@ export const BTN = {
   l2: 6,
   r2: 7,
   options: 9,
+  dpadUp: 12,
+  dpadRight: 15,
 };
 
 const PREVENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
@@ -83,6 +87,8 @@ export class Input {
       tiltUp: false,
       tiltDown: false,
       menu: false,
+      warhead: false,
+      markers: false,
     };
     const s = this.settings;
 
@@ -111,6 +117,8 @@ export class Input {
       a.tiltDown = edge(BTN.l1);
       a.tiltUp = edge(BTN.r1);
       a.menu = edge(BTN.options);
+      a.markers = edge(BTN.dpadUp);
+      a.warhead = edge(BTN.dpadRight);
       this.prevButtons = pressed;
     } else {
       this.gamepadName = '';
@@ -143,6 +151,8 @@ export class Input {
     a.tiltUp ||= e.has('KeyE');
     a.tiltDown ||= e.has('KeyQ');
     a.menu ||= e.has('Escape') || e.has('KeyP');
+    a.warhead ||= e.has('KeyG');
+    a.markers ||= e.has('KeyH');
     e.clear();
     return a;
   }

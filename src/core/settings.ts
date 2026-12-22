@@ -1,5 +1,6 @@
 export type FlightMode = 'acro' | 'angle';
 export type ThrottleSource = 'stick' | 'r2';
+export type WarheadId = 'heat' | 'frag' | 'thermo' | 'tandem';
 
 export interface AxisBinding {
   axis: number;
@@ -30,6 +31,8 @@ export interface Settings {
   axes: ChannelMap;
   volume: number;
   shadows: boolean;
+  warhead: WarheadId;
+  targetMarkers: boolean;
 }
 
 /** Domyślnie: pad PS4 w trybie "standard" (Mode 2). */
@@ -45,7 +48,7 @@ export const defaultSettings: Settings = {
   cameraTilt: 25,
   fov: 85,
   throttleSource: 'stick',
-  throttleMid: 30,
+  throttleMid: 50,
   deadzone: 0.05,
   axes: {
     throttle: { axis: 1, invert: true },
@@ -55,6 +58,8 @@ export const defaultSettings: Settings = {
   },
   volume: 0.6,
   shadows: true,
+  warhead: 'heat',
+  targetMarkers: true,
 };
 
 const KEY = 'fpvstrike.settings.v1';

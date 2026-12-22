@@ -1,6 +1,7 @@
 import { cloneSettings, defaultSettings, type Settings } from '../core/settings';
 import type { Sticks } from '../input/Input';
 import { bfRate } from '../drone/rates';
+import { WARHEADS, WARHEAD_ORDER } from '../combat/warheads';
 
 interface MenuHandlers {
   onStart(): void;
@@ -77,16 +78,34 @@ export class Menu {
   }
 
   private renderMain(): void {
+    const w = WARHEADS[this.settings.warhead];
+    const wOpts = WARHEAD_ORDER.map(
+      (id) =>
+        `<option value="${id}" ${id === this.settings.warhead ? 'selected' : ''}>${WARHEADS[id].name} (+${WARHEADS[id].mass} kg)</option>`,
+    ).join('');
     this.root.innerHTML = `
       <div class="panel main">
         <h1>FPV STRIKE</h1>
-        <p class="sub">Etap 1 &mdash; trening lotu</p>
+        <p class="sub">Etap 2 &mdash; cele, głowice i trafienia</p>
+        <div class="warhead-pick">
+          <label>Głowica:
+            <select data-key="warhead">${wOpts}</select>
+          </label>
+          <p class="hint" id="wh-desc">${w.description}</p>
+        </div>
         <button data-act="start" class="big">${this.started ? 'WRÓĆ DO LOTU' : 'LEĆ'}</button>
         <button data-act="settings">USTAWIENIA</button>
         <button data-act="controls">STEROWANIE</button>
         <div class="pad-status"></div>
       </div>`;
     this.padLabel = this.root.querySelector('.pad-status');
+    const sel = this.root.querySelector<HTMLSelectElement>('[data-key="warhead"]');
+    sel?.addEventListener('input', () => {
+      this.settings.warhead = sel.value as Settings['warhead'];
+      const desc = this.root.querySelector('#wh-desc');
+      if (desc) desc.textContent = WARHEADS[this.settings.warhead].description;
+      this.changed();
+    });
     this.bindNav();
   }
 
@@ -106,6 +125,8 @@ export class Menu {
               <tr><td>△ Trójkąt</td><td>Tryb ACRO / ANGLE</td></tr>
               <tr><td>□ Kwadrat</td><td>Kamera FPV / zza drona</td></tr>
               <tr><td>L1 / R1</td><td>Kąt kamery − / +</td></tr>
+              <tr><td>D-pad →</td><td>Zmiana głowicy (przed uzbrojeniem)</td></tr>
+              <tr><td>D-pad ↑</td><td>Znaczniki celów wł./wył.</td></tr>
               <tr><td>Options</td><td>Menu</td></tr>
             </table>
           </div>
@@ -120,6 +141,7 @@ export class Menu {
               <tr><td>M</td><td>Tryb ACRO / ANGLE</td></tr>
               <tr><td>C</td><td>Kamera</td></tr>
               <tr><td>Q / E</td><td>Kąt kamery</td></tr>
+              <tr><td>G / H</td><td>Zmiana głowicy / znaczniki celów</td></tr>
               <tr><td>Esc</td><td>Menu</td></tr>
             </table>
             <p class="hint">Na klawiaturze polecam tryb ANGLE.</p>
@@ -176,6 +198,7 @@ export class Menu {
             ${this.slider('Kąt kamery', 'cameraTilt', 0, 60, 1, '°')}
             ${this.slider('FOV (pionowy)', 'fov', 60, 120, 1, '°')}
             <label class="row"><span>Cienie</span><input type="checkbox" data-key="shadows" ${s.shadows ? 'checked' : ''}></label>
+            <label class="row"><span>Znaczniki celów</span><input type="checkbox" data-key="targetMarkers" ${s.targetMarkers ? 'checked' : ''}></label>
             ${this.slider('Głośność', 'volume', 0, 1, 0.05)}
           </div>
           <div>

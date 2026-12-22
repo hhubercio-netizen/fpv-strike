@@ -39,6 +39,8 @@ canvas {
   white-space: pre;
 }
 .osd-rssi { top: 6%; left: 6%; }
+.osd-targets { top: calc(6% + 1.5em); left: 6%; color: #ffe14a; }
+.osd-warhead { top: calc(6% + 3em); left: 6%; color: #c9d86b; }
 .osd-timer { top: 6%; left: 50%; transform: translateX(-50%); }
 .osd-bat { top: 6%; right: 6%; }
 .osd-mah { top: calc(6% + 1.5em); right: 6%; }
@@ -50,9 +52,53 @@ canvas {
 .osd-cross { top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 1.4em; opacity: 0.8; }
 .osd-warn { top: 35%; left: 50%; transform: translateX(-50%); font-size: 1.3em; }
 .osd-flash { top: 62%; left: 50%; transform: translateX(-50%); font-size: 1.1em; color: #ffe14a; }
+.osd-replay {
+  bottom: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  background: rgba(12, 16, 12, 0.78);
+  border: 1px solid #9bb041;
+  padding: 12px 24px;
+  border-radius: 4px;
+}
+.osd-replay .rep-title { font-size: 1.25em; color: #ffe14a; }
+.osd-replay .rep-sub { font-size: 0.85em; color: #e2e8d0; margin-top: 4px; }
 .osd-info { bottom: 2%; left: 50%; transform: translateX(-50%); font-size: 0.65em; opacity: 0.7; }
 .blink { animation: blink 0.6s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
+
+/* ---------------- Znaczniki celów ---------------- */
+.markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-family: 'Consolas', monospace;
+  font-size: 12px;
+  font-weight: bold;
+  color: #ff6b4a;
+  text-shadow: 0 0 3px #000, 1px 1px 0 #000;
+  white-space: nowrap;
+}
+.marker.damaged { color: #ffbe3b; }
+
+.warhead-pick {
+  margin: 14px 0 8px;
+  text-align: left;
+  background: rgba(12, 16, 12, 0.55);
+  border: 1px solid #3c492e;
+  padding: 10px 12px;
+  border-radius: 4px;
+}
+.warhead-pick label { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.warhead-pick select { flex: 1; }
+.warhead-pick .hint { margin: 6px 0 0; font-size: 12px; }
 
 /* ---------------- Menu ---------------- */
 .menu {
