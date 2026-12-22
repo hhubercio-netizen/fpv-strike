@@ -25,15 +25,15 @@ export class DroneModel {
     add(new THREE.BoxGeometry(0.036, 0.03, 0.08), accent, 0, 0.042, 0.01); // bateria
     add(new THREE.BoxGeometry(0.022, 0.022, 0.02), carbon, 0, 0.018, -0.075); // kamera
     add(new THREE.CylinderGeometry(0.003, 0.003, 0.07, 4), carbon, 0, 0.05, 0.07); // antena
-    // Podwieszony ładunek pod ramą + 2 miedziane ząbki zapalnika (widoczne w kamerze zewnętrznej)
-    const olive = new THREE.MeshLambertMaterial({ color: 0x455233 });
-    const copper = new THREE.MeshLambertMaterial({ color: 0xd97a3a });
-    const bomb = add(new THREE.CylinderGeometry(0.022, 0.026, 0.14, 8), olive, 0, -0.024, -0.02);
+    // Podwieszony ładunek pod ramą + 2 cienkie stalowe druty zapalnika
+    const olive = new THREE.MeshLambertMaterial({ color: 0x3b452d });
+    const steel = new THREE.MeshLambertMaterial({ color: 0xc2c8ce });
+    const bomb = add(new THREE.CylinderGeometry(0.018, 0.022, 0.12, 8), olive, 0, -0.022, -0.02);
     bomb.rotation.x = Math.PI / 2;
     for (const sx of [-1, 1]) {
-      const prong = add(new THREE.CylinderGeometry(0.002, 0.002, 0.07, 4), copper, sx * 0.02, -0.015, -0.1);
+      const prong = add(new THREE.CylinderGeometry(0.0012, 0.0012, 0.065, 4), steel, sx * 0.016, -0.014, -0.095);
       prong.rotation.x = Math.PI / 2;
-      prong.rotation.z = sx * 0.25;
+      prong.rotation.z = sx * 0.22;
     }
 
     const armGeo = new THREE.BoxGeometry(0.014, 0.006, 0.12);
