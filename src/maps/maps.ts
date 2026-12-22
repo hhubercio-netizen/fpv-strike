@@ -1,6 +1,16 @@
 import type { SkyPalette } from '../world/Sky';
 
-export type MapId = 'steppe' | 'forest' | 'city' | 'industrial' | 'winter' | 'night';
+export type MapId =
+  | 'steppe'
+  | 'forest'
+  | 'city'
+  | 'industrial'
+  | 'winter'
+  | 'night'
+  | 'desert'
+  | 'mountains'
+  | 'airfield'
+  | 'swamp';
 
 export interface MapDef {
   id: MapId;
@@ -12,7 +22,7 @@ export interface MapDef {
   /** Gęstość lasów / pasów drzew (0.1..2.0). */
   treeDensity: number;
   /** Typ zabudowy. */
-  layout: 'village' | 'trenches' | 'city' | 'industrial' | 'winter' | 'night';
+  layout: 'village' | 'trenches' | 'city' | 'industrial' | 'winter' | 'night' | 'desert' | 'mountains' | 'airfield' | 'swamp';
   /** Kolory pól i trawy. */
   fieldColors: number[];
   grassColor: number;
@@ -22,6 +32,7 @@ export interface MapDef {
   treeLightRange: [number, number];
   snow?: boolean;
   frozenRiver?: boolean;
+  swampWater?: boolean;
   night?: boolean;
   fogColor: number;
   fogNear: number;
@@ -211,6 +222,134 @@ export const MAPS: Record<MapId, MapDef> = {
       cloudDensity: 0.35,
     },
   },
+  desert: {
+    id: 'desert',
+    name: '7. Pustynia i kanion',
+    subtitle: 'Złote wydmy, czerwone skały, gliniana osada i pustynny wiatr',
+    seed: 901,
+    hillScale: 1.35,
+    treeDensity: 0.14,
+    layout: 'desert',
+    fieldColors: [0xd6b47c, 0xc9a063, 0xdfb97e, 0xba8d55, 0xcfae75],
+    grassColor: 0xc29e65,
+    dirtColor: 0xa87c49,
+    roadColor: 0x8f6b42,
+    treeHueRange: [0.18, 0.24],
+    treeLightRange: [0.22, 0.3],
+    fogColor: 0xe6cda8,
+    fogNear: 200,
+    fogFar: 1550,
+    sunIntensity: 2.6,
+    hemiSky: 0xffe8c2,
+    hemiGround: 0xa07c4c,
+    hemiIntensity: 1.25,
+    sky: {
+      zenith: 0x2c6eb8,
+      horizon: 0xe6cda8,
+      sunColor: 0xfff6d4,
+      cloudColor: 0xfff5e4,
+      cloudDensity: 0.22,
+    },
+  },
+  mountains: {
+    id: 'mountains',
+    name: '8. Górska przełęcz',
+    subtitle: 'Wysokie strome szczyty, kręta dolina i posterunki w górach',
+    seed: 1024,
+    hillScale: 2.35,
+    treeDensity: 1.25,
+    layout: 'mountains',
+    fieldColors: [0x546848, 0x6b6f64, 0x4b5e42, 0x7b7e76, 0x5d6755],
+    grassColor: 0x4f6444,
+    dirtColor: 0x6b655a,
+    roadColor: 0x3f4144,
+    treeHueRange: [0.3, 0.38],
+    treeLightRange: [0.14, 0.22],
+    fogColor: 0xb8cad8,
+    fogNear: 150,
+    fogFar: 1350,
+    sunIntensity: 2.25,
+    hemiSky: 0xd0e2f5,
+    hemiGround: 0x4a5248,
+    hemiIntensity: 1.15,
+    sky: {
+      zenith: 0x265490,
+      horizon: 0xb8cad8,
+      sunColor: 0xfff4d8,
+      cloudColor: 0xf4f7fb,
+      cloudDensity: 0.62,
+    },
+  },
+  airfield: {
+    id: 'airfield',
+    name: '9. Baza lotnicza',
+    subtitle: 'Betonowy pas startowy, hangary łukowe, wieża kontroli i magazyny',
+    seed: 1205,
+    hillScale: 0.25,
+    treeDensity: 0.45,
+    layout: 'airfield',
+    fieldColors: [0x617a42, 0x6c824c, 0x59703d, 0x748058],
+    grassColor: 0x5f7842,
+    dirtColor: 0x727470,
+    roadColor: 0x4a4d50,
+    treeHueRange: [0.22, 0.3],
+    treeLightRange: [0.2, 0.28],
+    fogColor: 0xc2d4e2,
+    fogNear: 200,
+    fogFar: 1600,
+    sunIntensity: 2.3,
+    hemiSky: 0xd8e8fa,
+    hemiGround: 0x586248,
+    hemiIntensity: 1.15,
+    sky: {
+      zenith: 0x3467a0,
+      horizon: 0xc2d4e2,
+      sunColor: 0xfff3d4,
+      cloudColor: 0xf5f8fb,
+      cloudDensity: 0.48,
+    },
+  },
+  swamp: {
+    id: 'swamp',
+    name: '10. Bagna o świcie',
+    subtitle: 'Wschód słońca, niska mgła, rozlewiska wodne i kępy drzew',
+    seed: 1410,
+    hillScale: 0.45,
+    treeDensity: 1.15,
+    layout: 'swamp',
+    fieldColors: [0x3d4d34, 0x4b5336, 0x35442f, 0x545038],
+    grassColor: 0x3c4c32,
+    dirtColor: 0x4e4638,
+    roadColor: 0x584c3c,
+    treeHueRange: [0.2, 0.32],
+    treeLightRange: [0.14, 0.22],
+    swampWater: true,
+    fogColor: 0xd9a88a,
+    fogNear: 85,
+    fogFar: 860,
+    sunIntensity: 1.9,
+    hemiSky: 0xf2bfa0,
+    hemiGround: 0x363e2c,
+    hemiIntensity: 1.1,
+    sky: {
+      zenith: 0x3e4c78,
+      horizon: 0xe6a57e,
+      sunColor: 0xffd28a,
+      cloudColor: 0xf5c8a8,
+      cloudDensity: 0.65,
+    },
+  },
 };
 
-export const MAP_ORDER: MapId[] = ['steppe', 'forest', 'city', 'industrial', 'winter', 'night'];
+export const MAP_ORDER: MapId[] = [
+  'steppe',
+  'forest',
+  'city',
+  'industrial',
+  'winter',
+  'night',
+  'desert',
+  'mountains',
+  'airfield',
+  'swamp',
+];

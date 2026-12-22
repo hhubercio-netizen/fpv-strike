@@ -19,12 +19,20 @@ import { Osd } from '../ui/Osd';
 import { Menu } from '../ui/Menu';
 import { MotorAudio } from '../audio/MotorAudio';
 import { TargetManager, type DetonationReport } from '../entities/TargetManager';
-import { WARHEADS, WARHEAD_ORDER, buildDroneSpec } from '../combat/warheads';
+import { WARHEADS, WARHEAD_ORDER, buildDroneSpec, warheadWithBonus } from '../combat/warheads';
 import { BombSystem } from '../combat/BombSystem';
 import { FlightGates } from '../missions/FlightGates';
 import { MISSIONS, evaluateMission, saveMissionResult } from '../missions/MissionManager';
 import type { MissionDef } from '../missions/types';
 import type { Vehicle } from '../entities/Vehicle';
+import {
+  addCredits,
+  droneBounty,
+  getUpgradeBonuses,
+  loadWorkshop,
+  vehicleBounty,
+  type WorkshopState,
+} from '../save/workshop';
 
 const PHYSICS_DT = 1 / 240;
 const SUN_DIR = new THREE.Vector3(0.45, 0.8, 0.35).normalize();
@@ -50,6 +58,7 @@ export class Game {
   private hemi: THREE.HemisphereLight;
 
   private settings: Settings = loadSettings();
+  private workshop: WorkshopState = loadWorkshop();
   private currentMapId: MapId = 'steppe';
   private world: World;
   private sky: Sky;
@@ -69,6 +78,7 @@ export class Game {
   private mission: MissionDef = MISSIONS[0];
   private missionElapsed = 0;
   private dronesUsed = 0;
+  private missionCredits = 0;
   private missionEnded = false;
 
   private view: 'fpv' | 'chase' = 'fpv';
@@ -148,12 +158,19 @@ export class Game {
 
     this.input = new Input(this.settings);
     this.osd = new Osd(container);
-    this.menu = new Menu(container, this.settings, {
+    this.menu = new Menu(container, this.settings, this.workshop, {
       onStart: (m, overrideMap) => this.startMission(m, overrideMap),
       onResume: () => this.resume(),
       onChange: (s) => this.applySettings(s),
+      onWorkshopChange: () => {
+        this.drone.spec = this.currentSpec();
+        if (this.drone.state === 'disarmed') {
+          this.bombsLeft = this.currentBombsMax();
+        }
+      },
     });
 
+    this.applyGraphics();
     this.setupMission(MISSIONS[1] ?? MISSIONS[0]);
 
     window.addEventListener('resize', () => this.resize());
@@ -161,20 +178,55 @@ export class Game {
     requestAnimationFrame(this.loop);
   }
 
+  private bonuses() {
+    return getUpgradeBonuses(this.workshop.levels);
+  }
+
   private currentFrame() {
     return DRONE_FRAMES[this.settings.frame] ?? DRONE_FRAMES.fpv7;
+  }
+
+  private currentBombsMax(): number {
+    const base = this.currentFrame().bombCount ?? 0;
+    return base > 0 ? base + this.bonuses().extraBombs : 0;
+  }
+
+  private currentFiberMax(): number {
+    const base = this.currentFrame().fiberMaxMeters ?? 0;
+    return base > 0 ? base + this.bonuses().fiberBonusMeters : 0;
   }
 
   private currentSpec() {
     const f = this.currentFrame();
     const w = WARHEADS[this.settings.warhead] ?? WARHEADS.heat;
-    return buildDroneSpec(f, w);
+    return buildDroneSpec(f, w, this.bonuses());
+  }
+
+  private currentWarhead() {
+    const w = WARHEADS[this.settings.warhead] ?? WARHEADS.heat;
+    return warheadWithBonus(w, this.bonuses().damageMult);
+  }
+
+  private applyGraphics(): void {
+    const q = this.settings.graphicsQuality ?? 'high';
+    const maxPr = q === 'low' ? 1.0 : q === 'medium' ? 1.25 : 1.5;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPr));
+    const wantShadows = this.settings.shadows && q !== 'low';
+    if (this.renderer.shadowMap.enabled !== wantShadows) {
+      this.renderer.shadowMap.enabled = wantShadows;
+      this.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+        if (m) m.needsUpdate = true;
+      });
+    }
+    this.resize();
   }
 
   private loadMap(mapId: MapId): void {
     const def = MAPS[mapId] ?? MAPS.steppe;
     if (mapId !== this.currentMapId) {
       this.scene.remove(this.world.group);
+      this.world.dispose();
       this.world = new World(mapId);
       this.scene.add(this.world.group);
       this.drone.setEnvironment(this.world);
@@ -196,6 +248,7 @@ export class Game {
     this.mission = m;
     this.missionElapsed = 0;
     this.dronesUsed = 0;
+    this.missionCredits = 0;
     this.missionEnded = false;
     this.bombs.clear();
     this.wind.configure(m.windSpeed, m.windDirDeg);
@@ -225,17 +278,11 @@ export class Game {
     this.input.setSettings(s);
     this.drone.spec = this.currentSpec();
     if (this.drone.state === 'disarmed') {
-      this.bombsLeft = this.currentFrame().bombCount ?? 0;
+      this.bombsLeft = this.currentBombsMax();
     }
     this.camera.fov = s.fov;
     this.camera.updateProjectionMatrix();
-    if (this.renderer.shadowMap.enabled !== s.shadows) {
-      this.renderer.shadowMap.enabled = s.shadows;
-      this.scene.traverse((o) => {
-        const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-        if (m) m.needsUpdate = true;
-      });
-    }
+    this.applyGraphics();
   }
 
   private resize(): void {
@@ -273,19 +320,43 @@ export class Game {
     this.replay = null;
     this.dropCam = false;
     this.fiberUsed = 0;
-    this.bombsLeft = this.currentFrame().bombCount ?? 0;
+    this.bombsLeft = this.currentBombsMax();
     this.droneHitsTaken = 0;
     this.chasePos.copy(p).add(new THREE.Vector3(0, 1, 2));
   }
 
+  private awardKillCredits(report: DetonationReport): number {
+    let earned = 0;
+    if (report.interceptedDrone) {
+      earned += droneBounty(report.interceptedDrone.kind);
+    }
+    if (report.directTarget && report.directResult) {
+      if (report.directResult.prevState !== 'destroyed' && report.directResult.nextState === 'destroyed') {
+        earned += vehicleBounty(report.directTarget.def.kind);
+      }
+    }
+    for (const sh of report.splashHits) {
+      if (sh.result.prevState !== 'destroyed' && sh.result.nextState === 'destroyed') {
+        earned += vehicleBounty(sh.vehicle.def.kind);
+      }
+    }
+    if (earned > 0) {
+      this.missionCredits += earned;
+      addCredits(this.workshop, earned);
+    }
+    return earned;
+  }
+
   private handleBombDetonation(report: DetonationReport): void {
+    const earned = this.awardKillCredits(report);
+    const crTxt = earned > 0 ? ` (+${earned} CR)` : '';
     let blastScale = 1.15;
     if (report.directTarget && report.directResult) {
       const v = report.directTarget;
       const r = report.directResult;
       if (r.nextState === 'destroyed') {
         blastScale = Math.max(blastScale, v.def.deathBlastScale);
-        this.osd.flash(`GRANAT ZNISZCZYŁ: ${v.def.name}!`, 2.5);
+        this.osd.flash(`GRANAT ZNISZCZYŁ: ${v.def.name}!${crTxt}`, 2.5);
       } else {
         const hpPct = Math.round((r.hpAfter / r.maxHp) * 100);
         this.osd.flash(`TRAFIENIE GRANATEM: ${v.def.name} (${hpPct}% HP)`, 2.2);
@@ -294,7 +365,7 @@ export class Game {
       const best = report.splashHits[0];
       if (best.result.nextState === 'destroyed') {
         blastScale = Math.max(blastScale, best.vehicle.def.deathBlastScale);
-        this.osd.flash(`ODŁAMKI GRANATU ZNISZCZYŁY: ${best.vehicle.def.name}!`, 2.5);
+        this.osd.flash(`ODŁAMKI GRANATU ZNISZCZYŁY: ${best.vehicle.def.name}!${crTxt}`, 2.5);
       } else {
         this.osd.flash(`ODŁAMKI GRANATU: ${best.vehicle.def.name} (-${best.result.damage} HP)`, 2.0);
       }
@@ -304,7 +375,9 @@ export class Game {
   }
 
   private handleDetonation(report: DetonationReport): void {
-    const wh = WARHEADS[this.settings.warhead];
+    const earned = this.awardKillCredits(report);
+    const crTxt = earned > 0 ? ` • +${earned} CR` : '';
+    const wh = this.currentWarhead();
     const d = this.drone;
     d.state = 'crashed';
     d.vel.set(0, 0, 0);
@@ -321,7 +394,7 @@ export class Game {
       blastScale = 1.25;
       focusPos = report.point.clone();
       title = `PRZECHWYCONO: ${report.interceptedDrone.name}!`;
-      sub = `Zestrzelenie w powietrzu (${wh.shortName}) • ✕ / SPACJA = nowy dron`;
+      sub = `Zestrzelenie w powietrzu (${wh.shortName})${crTxt} • ✕ / SPACJA = nowy dron`;
     } else if (report.directTarget && report.directResult) {
       const v: Vehicle = report.directTarget;
       const r = report.directResult;
@@ -330,7 +403,7 @@ export class Game {
       if (r.nextState === 'destroyed') {
         blastScale = Math.max(blastScale, v.def.deathBlastScale);
         title = `ZNISZCZONO: ${v.def.name}!`;
-        sub = `Trafienie: ${r.zoneLabel} (-${r.damage} HP) • ✕ / SPACJA = nowy dron`;
+        sub = `Trafienie: ${r.zoneLabel} (-${r.damage} HP)${crTxt} • ✕ / SPACJA = nowy dron`;
       } else {
         const statusPl = r.nextState === 'immobilized' ? 'UNIERUCHOMIONY' : 'USZKODZONY';
         title = `${v.def.name}: ${statusPl} (${hpPct}% HP)`;
@@ -386,8 +459,13 @@ export class Game {
       this.missionEnded = true;
       this.paused = true;
       this.audio.mute();
+      if (outcome.status === 'won') {
+        const winBonus = 350 + outcome.stars * 150;
+        this.missionCredits += winBonus;
+        addCredits(this.workshop, winBonus);
+      }
       saveMissionResult(this.mission.id, outcome);
-      this.menu.showResult(this.mission, outcome);
+      this.menu.showResult(this.mission, outcome, this.missionCredits);
     }
   }
 
@@ -432,8 +510,9 @@ export class Game {
     const sticks = this.input.sticks;
     const d = this.drone;
     const frame = this.currentFrame();
-    const fiberMax = frame.fiberMaxMeters ?? 0;
-    const bombsMax = frame.bombCount ?? 0;
+    const bon = this.bonuses();
+    const fiberMax = this.currentFiberMax();
+    const bombsMax = this.currentBombsMax();
 
     if (actions.menu) {
       if (this.paused) {
@@ -458,13 +537,12 @@ export class Game {
       this.spotted = aiRes.spotted;
       if (aiRes.droneShotDown && d.state === 'armed' && !this.replay) {
         this.droneHitsTaken++;
-        if (this.droneHitsTaken < 2) {
-          // Pierwsze trafienie to ostrzeżenie / draśnięcie (szarpnięcie drona, ale lecisz dalej!)
+        if (this.droneHitsTaken < bon.maxMgHits) {
           d.vel.x += (Math.random() - 0.5) * 4;
           d.vel.z += (Math.random() - 0.5) * 4;
           d.angVel.z += (Math.random() - 0.5) * 3.5;
           this.audio.crash();
-          this.osd.flash('DRAŚNIĘTY Z KM! UNIKAJ OSTRZAŁU!', 2.2);
+          this.osd.flash(`DRAŚNIĘTY Z KM (${this.droneHitsTaken}/${bon.maxMgHits})! UNIKAJ OSTRZAŁU!`, 2.2);
         } else {
           d.state = 'crashed';
           d.vel.set(0, 0, 0);
@@ -569,8 +647,8 @@ export class Game {
           this.applySettings(this.settings);
         }
 
-        // Zakłócenia WRE (dron światłowodowy jest całkowicie odporny!)
-        this.jam = fiberMax > 0 ? 0 : this.targets.jamIntensity(d.pos);
+        // Zakłócenia WRE (dron światłowodowy jest całkowicie odporny; ulepszenie VTX osłabia WRE!)
+        this.jam = fiberMax > 0 ? 0 : this.targets.jamIntensity(d.pos) * bon.jamResistance;
         const effSticks = this.jammedSticks;
         effSticks.throttle = sticks.throttle;
         effSticks.yaw = sticks.yaw;
@@ -584,7 +662,7 @@ export class Game {
 
         const wasArmed = d.state === 'armed';
         const wasCrashed = d.state === 'crashed';
-        const wh = WARHEADS[this.settings.warhead];
+        const wh = this.currentWarhead();
         const isFrag = wh.id === 'frag';
 
         this.acc += dt;
@@ -662,8 +740,8 @@ export class Game {
     this.model.update(d, dt);
 
     // sygnał, WRE, termowizja i styl kamery FPV
-    this.signal = fiberMax > 0 ? 1.0 : this.world.signal(d.pos);
-    this.jam = fiberMax > 0 ? 0 : this.targets.jamIntensity(d.pos);
+    this.signal = fiberMax > 0 ? 1.0 : this.world.signal(d.pos, bon.signalRangeMeters);
+    this.jam = fiberMax > 0 ? 0 : this.targets.jamIntensity(d.pos) * bon.jamResistance;
     const u = this.fpvPass.uniforms;
     u.time.value = this.time;
     let noise = Math.pow(Math.max(0, 1 - this.signal), 2.2);
@@ -676,7 +754,7 @@ export class Game {
     if (!this.replay && this.view === 'chase') noise = d.state === 'crashed' ? 0.3 : 0;
     u.noise.value = noise;
     u.jam.value = inReplayView || this.view === 'chase' ? 0 : this.jam;
-    u.chunky.value = !inReplayView && this.view === 'fpv' ? 1.0 : 0.0;
+    u.chunky.value = !inReplayView && this.view === 'fpv' && this.settings.fpvStyle !== 'clean' ? 1.0 : 0.0;
     u.thermal.value = inReplayView ? 0.0 : this.visionMode === 'nvg' ? 2.0 : this.visionMode === 'thermal' ? 1.0 : 0.0;
 
     // słońce i cienie podążają za kamerą / celem

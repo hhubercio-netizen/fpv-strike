@@ -55,6 +55,25 @@ npm.cmd run build    # wersja produkcyjna w dist/
 - **Osłona (LOS)**: chowanie się za budynkami, drzewami i wzgórzami przerywa ostrzał z KM.
 - **Kampania 15 misji** w tym **0. Szkoła latania** z bramkami FPV oraz **Wolne polowanie** z wyborem dowolnej z 6 map.
 
+## Etap 5 (gotowy): 10 map, kampania 20 misji, Warsztat, kredyty i szlif
+
+- **10 pełnych map** (`src/maps/maps.ts`):
+  1. Step i wioska
+  2. Las i okopy
+  3. Zrujnowane miasto
+  4. Port i przemysł
+  5. Zima nad rzeką
+  6. Noc (Termowizja White-Hot + zielona Noktowizja NVG pod `T` / `L3`)
+  7. Pustynia i kanion (wydmy, czerwone skały, gliniana osada)
+  8. Górska przełęcz (wysokie strome szczyty, kręta dolina)
+  9. Baza lotnicza (pas startowy, hangary łukowe, wieża kontroli, zbiorniki paliwa)
+  10. Bagna o świcie (wschód słońca, niska mgła, rozlewiska wodne)
+- **Warsztat FPV i waluta (`CR`)** (`src/save/workshop.ts`):
+  - Kredyty za każdy zniszczony cel (+100 do +300 CR) oraz za ukończenie misji (+350 + premia za gwiazdki).
+  - 5 linii ulepszeń (poziomy 0–3): **Silniki** (większy TWR), **Bateria Li-Ion** (+mAh, mniejszy przysiad), **VTX + Antena** (do 3 km zasięgu i odporność na WRE), **Szpula światłowodu** (do 1850 m kabla), **Wzmocniona rama i zasobnik** (do 4 trafień KM, 6 granatów dla Bombowca, +15% obrażeń).
+- **20 misji** (`src/missions/missions.json`): Szkoła latania + 18 misji kampanii na wszystkich 10 mapach + Wolne polowanie z wyborem dowolnej z 10 map.
+- **Ustawienia grafiki i optymalizacja**: wybór jakości grafiki (`Niska / Średnia / Wysoka`), stylu obrazu FPV (`Analogowy chunky / Cyfrowy ostry`) oraz podział bundla (`vite.config.ts`).
+
 ## Struktura
 
 ```
@@ -63,10 +82,11 @@ src/input     klawiatura / pad / aparatura
 src/drone     fizyka (z wiatrem), 6 ram dronów, rates, model 3D, testy
 src/combat    głowice, BombSystem (zrzut granatów), strefy trafień, obrażenia, testy
 src/entities  pojazdy (AI, jammer, termo), 5 wrogich dronów, TargetManager
-src/maps      definicje 6 map (step, las, miasto, port, zima, noc)
-src/missions  silnik misji, 15 misji JSON, FlightGates (szkoła latania), testy
-src/world     teren, rzeka, niebo z chmurami, drogi, budynki, drzewa, LOS, wiatr
-src/fx        shader FPV (chunky + WRE + termowizja), wybuchy, dym, smugi KM
-src/ui        OSD, znaczniki celów/bramek, menu kampanii i wyników
+src/maps      definicje 10 map
+src/missions  silnik misji, 20 misji JSON, FlightGates (szkoła latania), testy
+src/save      Warsztat, kredyty, ulepszenia (localStorage)
+src/world     teren, rzeka, bagna, niebo z chmurami, drogi, budynki, drzewa, LOS, wiatr
+src/fx        shader FPV (chunky/cyfrowy + WRE + termo + NVG), wybuchy, dym, smugi KM
+src/ui        OSD, znaczniki celów/bramek, menu kampanii, Warsztat i wyniki
 src/audio     dźwięk silników i wybuchów
 ```

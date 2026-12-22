@@ -6,6 +6,7 @@ import { Wind } from '../world/Wind';
 import { Colliders, boxCollider } from '../world/Colliders';
 import { DRONE_FRAMES, FRAME_ORDER } from '../drone/frames';
 import { WARHEADS, buildDroneSpec } from '../combat/warheads';
+import { buyUpgrade, defaultWorkshop, getUpgradeBonuses } from '../save/workshop';
 import { Drone, SPEC_5INCH, type CollisionHit, type Environment } from '../drone/Drone';
 import { cloneSettings, defaultSettings } from '../core/settings';
 
@@ -16,8 +17,9 @@ const flat: Environment = {
 };
 
 describe('missions', () => {
-  it('loads 15 valid campaign/sandbox missions across all 6 maps', () => {
-    expect(MISSIONS.length).toBe(15);
+  it('loads 20 valid campaign/sandbox missions across all 10 maps', () => {
+    expect(MISSIONS.length).toBe(20);
+    expect(MAP_ORDER.length).toBe(10);
     const usedMaps = new Set<string>();
     for (const m of MISSIONS) {
       expect(m.id.length).toBeGreaterThan(0);
@@ -133,5 +135,20 @@ describe('drone frames and cover', () => {
       }
     }
     expect(blocked).toBe(true);
+  });
+
+  it('workshop upgrades deduct credits and improve drone specs', () => {
+    const ws = defaultWorkshop();
+    ws.credits = 2000;
+    expect(buyUpgrade(ws, 'motors')).toBe(true);
+    expect(buyUpgrade(ws, 'battery')).toBe(true);
+    expect(ws.levels.motors).toBe(1);
+    expect(ws.levels.battery).toBe(1);
+    expect(ws.credits).toBe(2000 - 350 - 300);
+
+    const baseSpec = buildDroneSpec(DRONE_FRAMES.fpv7, WARHEADS.heat);
+    const upgSpec = buildDroneSpec(DRONE_FRAMES.fpv7, WARHEADS.heat, getUpgradeBonuses(ws.levels));
+    expect(upgSpec.twr).toBeGreaterThan(baseSpec.twr);
+    expect(upgSpec.capacityMah).toBeGreaterThan(baseSpec.capacityMah);
   });
 });

@@ -6,14 +6,24 @@ import { DRONE_FRAMES, FRAME_ORDER } from '../drone/frames';
 import { MAPS, MAP_ORDER, type MapId } from '../maps/maps';
 import { MISSIONS, loadProgress } from '../missions/MissionManager';
 import type { MissionDef, MissionOutcome } from '../missions/types';
+import {
+  UPGRADES,
+  UPGRADE_ORDER,
+  buyUpgrade,
+  getUpgradeBonuses,
+  nextUpgradeCost,
+  type UpgradeId,
+  type WorkshopState,
+} from '../save/workshop';
 
 interface MenuHandlers {
   onStart(mission: MissionDef, overrideMapId?: MapId): void;
   onResume(): void;
   onChange(s: Settings): void;
+  onWorkshopChange(): void;
 }
 
-type Page = 'main' | 'settings' | 'controls' | 'result';
+type Page = 'main' | 'workshop' | 'settings' | 'controls' | 'result';
 
 const CHANNELS = [
   ['throttle', 'Gaz'],
@@ -29,7 +39,7 @@ export class Menu {
   private started = false;
   private selectedMissionId = MISSIONS[0].id;
   private sandboxMapId: MapId = 'steppe';
-  private lastOutcome: { mission: MissionDef; outcome: MissionOutcome } | null = null;
+  private lastOutcome: { mission: MissionDef; outcome: MissionOutcome; earnedCredits: number } | null = null;
   private axisBars: HTMLDivElement[] = [];
   private chanBars: Record<string, HTMLDivElement> = {};
   private padLabel: HTMLDivElement | null = null;
@@ -37,6 +47,7 @@ export class Menu {
   constructor(
     parent: HTMLElement,
     private settings: Settings,
+    private workshop: WorkshopState,
     private h: MenuHandlers,
   ) {
     this.root = document.createElement('div');
@@ -53,10 +64,10 @@ export class Menu {
     this.render();
   }
 
-  showResult(mission: MissionDef, outcome: MissionOutcome): void {
+  showResult(mission: MissionDef, outcome: MissionOutcome, earnedCredits = 0): void {
     this.started = false;
     this.visible = true;
-    this.lastOutcome = { mission, outcome };
+    this.lastOutcome = { mission, outcome, earnedCredits };
     this.page = 'result';
     this.root.style.display = '';
     this.render();
@@ -90,6 +101,7 @@ export class Menu {
     this.chanBars = {};
     this.padLabel = null;
     if (this.page === 'main') this.renderMain();
+    else if (this.page === 'workshop') this.renderWorkshop();
     else if (this.page === 'settings') this.renderSettings();
     else if (this.page === 'result') this.renderResult();
     else this.renderControls();
@@ -106,7 +118,8 @@ export class Menu {
     const maxStars = MISSIONS.length * 3;
     const f = DRONE_FRAMES[this.settings.frame] ?? DRONE_FRAMES.fpv7;
     const w = WARHEADS[this.settings.warhead];
-    const spec = buildDroneSpec(f, w);
+    const bonuses = getUpgradeBonuses(this.workshop.levels);
+    const spec = buildDroneSpec(f, w, bonuses);
     const fOpts = FRAME_ORDER.map(
       (id) =>
         `<option value="${id}" ${id === f.id ? 'selected' : ''}>${DRONE_FRAMES[id].name} (${DRONE_FRAMES[id].spec.capacityMah} mAh)</option>`,
@@ -134,7 +147,7 @@ export class Menu {
     this.root.innerHTML = `
       <div class="panel main-wide">
         <h1>FPV STRIKE</h1>
-        <p class="sub">Kampania: 6 map, 15 misji, termowizja, światłowód, bombowiec &bull; ★ ${totalStars}/${maxStars}</p>
+        <p class="sub">10 map, ${MISSIONS.length} misji, warsztat ulepszeń &bull; ★ ${totalStars}/${maxStars} &bull; <span class="cr">${this.workshop.credits} CR</span></p>
         <div class="cols">
           <div>
             <h3>Kampania i tryby (${MISSIONS.length})</h3>
@@ -158,11 +171,12 @@ export class Menu {
               <label style="margin-top:6px">Głowica:
                 <select data-key="warhead">${wOpts}</select>
               </label>
-              <p class="hint" id="wh-desc">${f.description} ${w.description} (Masa: ${spec.mass.toFixed(2)} kg, TWR: ${spec.twr.toFixed(1)})</p>
+              <p class="hint" id="wh-desc">${f.description} ${w.description} (Masa: ${spec.mass.toFixed(2)} kg, TWR: ${spec.twr.toFixed(1)}, ${spec.capacityMah} mAh)</p>
             </div>
             ${this.started ? '<button data-act="resume" class="big">WRÓĆ DO LOTU</button>' : ''}
             <button data-act="start" class="${this.started ? '' : 'big'}">${this.started ? 'START WYBRANEJ MISJI' : 'START MISJI'}</button>
-            <div class="btn-row">
+            <div class="btn-row-3">
+              <button data-act="workshop" class="shop-btn">WARSZTAT</button>
               <button data-act="settings">USTAWIENIA</button>
               <button data-act="controls">STEROWANIE</button>
             </div>
@@ -190,10 +204,10 @@ export class Menu {
     const updateDesc = () => {
       const cf = DRONE_FRAMES[this.settings.frame] ?? DRONE_FRAMES.fpv7;
       const cw = WARHEADS[this.settings.warhead];
-      const sp = buildDroneSpec(cf, cw);
+      const sp = buildDroneSpec(cf, cw, getUpgradeBonuses(this.workshop.levels));
       const desc = this.root.querySelector('#wh-desc');
       if (desc) {
-        desc.textContent = `${cf.description} ${cw.description} (Masa: ${sp.mass.toFixed(2)} kg, TWR: ${sp.twr.toFixed(1)})`;
+        desc.textContent = `${cf.description} ${cw.description} (Masa: ${sp.mass.toFixed(2)} kg, TWR: ${sp.twr.toFixed(1)}, ${sp.capacityMah} mAh)`;
       }
     };
     const fsel = this.root.querySelector<HTMLSelectElement>('[data-key="frame"]');
@@ -211,13 +225,61 @@ export class Menu {
     this.bindNav();
   }
 
+  private renderWorkshop(): void {
+    const cards = UPGRADE_ORDER.map((id) => {
+      const u = UPGRADES[id];
+      const lvl = this.workshop.levels[id] ?? 0;
+      const cost = nextUpgradeCost(this.workshop, id);
+      const pips = '■'.repeat(lvl) + '□'.repeat(3 - lvl);
+      const canBuy = cost !== null && this.workshop.credits >= cost;
+      const nextInfo = cost !== null ? `Następny: ${u.levelLabels[lvl + 1]}` : 'MAKS. POZIOM';
+      return `<div class="ucard">
+        <div class="ucard-top">
+          <strong>${u.name}</strong>
+          <span class="pips">${pips} (${lvl}/3)</span>
+        </div>
+        <p class="hint" style="margin:4px 0">${u.description}</p>
+        <div class="ucard-bot">
+          <span class="cur-lvl">Teraz: <strong>${u.levelLabels[lvl]}</strong> &bull; ${nextInfo}</span>
+          ${
+            cost !== null
+              ? `<button data-buy="${id}" ${canBuy ? '' : 'disabled'}>KUP (${cost} CR)</button>`
+              : `<button disabled>MAX</button>`
+          }
+        </div>
+      </div>`;
+    }).join('');
+
+    this.root.innerHTML = `
+      <div class="panel wide">
+        <div class="shop-hdr">
+          <h2>Warsztat FPV</h2>
+          <div class="cr big-cr">SALDO: ${this.workshop.credits} CR</div>
+        </div>
+        <p class="hint">Zarabiaj kredyty (CR) za niszczenie pojazdów, dronów wroga i kończenie misji. Ulepszenia działają we wszystkich dronach.</p>
+        <div class="ulist">${cards}</div>
+        <button data-act="main">WSTECZ</button>
+      </div>`;
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const id = b.dataset.buy as UpgradeId;
+        if (buyUpgrade(this.workshop, id)) {
+          this.h.onWorkshopChange();
+          this.render();
+        }
+      });
+    });
+    this.bindNav();
+  }
+
   private renderResult(): void {
     const res = this.lastOutcome;
     if (!res) {
       this.go('main');
       return;
     }
-    const { mission, outcome } = res;
+    const { mission, outcome, earnedCredits } = res;
     const won = outcome.status === 'won';
     const stars = won ? '★'.repeat(outcome.stars) + '☆'.repeat(3 - outcome.stars) : '☆☆☆';
     const nextIdx = MISSIONS.findIndex((x) => x.id === mission.id) + 1;
@@ -230,8 +292,10 @@ export class Menu {
         <div class="result-stars">${stars}</div>
         <p class="hint">${outcome.reason}</p>
         <p class="hint">Czas: ${Math.floor(outcome.timeSec)} s • Zużyte drony: ${outcome.dronesUsed}</p>
+        ${earnedCredits > 0 ? `<p class="cr big-cr">+${earnedCredits} CR (Saldo: ${this.workshop.credits} CR)</p>` : ''}
         ${hasNext ? `<button data-act="next" class="big">NASTĘPNA MISJA</button>` : ''}
         <button data-act="start" class="${hasNext ? '' : 'big'}">POWTÓRZ MISJĘ</button>
+        <button data-act="workshop" class="shop-btn">WARSZTAT</button>
         <button data-act="main">MENU GŁÓWNE</button>
       </div>`;
     this.bindNav();
@@ -325,9 +389,20 @@ export class Menu {
             ${this.slider('Yaw Expo', 'yawExpo', 0, 1, 0.01)}
             <p class="hint" id="maxrate">${this.maxRateText()}</p>
             ${this.slider('Maks. kąt (ANGLE)', 'angleLimit', 20, 80, 1, '°')}
-            <h3>Kamera i obraz</h3>
+            <h3>Kamera i grafika</h3>
             ${this.slider('Kąt kamery', 'cameraTilt', 0, 60, 1, '°')}
             ${this.slider('FOV (pionowy)', 'fov', 60, 120, 1, '°')}
+            <label class="row"><span>Jakość grafiki</span>
+              <select data-key="graphicsQuality">
+                <option value="low" ${s.graphicsQuality === 'low' ? 'selected' : ''}>Niska (maks. FPS)</option>
+                <option value="medium" ${s.graphicsQuality === 'medium' ? 'selected' : ''}>Średnia</option>
+                <option value="high" ${s.graphicsQuality === 'high' ? 'selected' : ''}>Wysoka</option>
+              </select></label>
+            <label class="row"><span>Obraz FPV</span>
+              <select data-key="fpvStyle">
+                <option value="chunky" ${s.fpvStyle === 'chunky' ? 'selected' : ''}>Analogowy (chunky)</option>
+                <option value="clean" ${s.fpvStyle === 'clean' ? 'selected' : ''}>Cyfrowy (ostry)</option>
+              </select></label>
             <label class="row"><span>Cienie</span><input type="checkbox" data-key="shadows" ${s.shadows ? 'checked' : ''}></label>
             <label class="row"><span>Znaczniki celów</span><input type="checkbox" data-key="targetMarkers" ${s.targetMarkers ? 'checked' : ''}></label>
             ${this.slider('Głośność', 'volume', 0, 1, 0.05)}

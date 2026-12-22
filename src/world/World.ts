@@ -60,11 +60,27 @@ export class World implements Environment {
 
     this.buildTerrain();
     if (this.map.frozenRiver) this.buildFrozenRiver();
+    if (this.map.swampWater) this.buildSwampWater();
     this.buildRoads();
     this.buildBuildings();
     this.buildTrees();
     this.buildPoles();
     this.buildHome();
+  }
+
+  /** Zwalnia geometrię i tekstury starej mapy z pamięci GPU przed przełączeniem na nową. */
+  dispose(): void {
+    this.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
+        obj.geometry.dispose();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          const mm = m as THREE.MeshLambertMaterial;
+          if (mm.map) mm.map.dispose();
+          m.dispose();
+        }
+      }
+    });
   }
 
   // ------------------------------------------------------------------ teren
@@ -93,6 +109,22 @@ export class World implements Environment {
       }
     }
     return h;
+  }
+
+  private buildSwampWater(): void {
+    const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x26342c,
+      roughness: 0.18,
+      metalness: 0.35,
+      transparent: true,
+      opacity: 0.86,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = -2.2;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
   }
 
   private buildFrozenRiver(): void {
@@ -166,7 +198,7 @@ export class World implements Environment {
   }
 
   /** Siła sygnału wideo 0..1 (odległość + zasłonięcie terenem). */
-  signal(target: THREE.Vector3): number {
+  signal(target: THREE.Vector3, range = 1600): number {
     const a = this.antenna;
     const d = a.distanceTo(target);
     let blocked = 0;
@@ -178,7 +210,6 @@ export class World implements Environment {
       const z = a.z + (target.z - a.z) * t;
       if (this.heightAt(x, z) > y) blocked++;
     }
-    const range = 1600;
     const dist = Math.max(0, 1 - Math.pow(d / range, 2));
     return Math.max(0, dist * (1 - Math.min(0.9, blocked * 0.12)));
   }
@@ -408,7 +439,7 @@ export class World implements Environment {
   private buildRoads(): void {
     const main: THREE.Vector2[] = [];
     for (let x = -HALF; x <= HALF; x += 4) main.push(new THREE.Vector2(x, roadZ(x)));
-    const useAsphalt = this.map.layout !== 'trenches' && !this.map.snow;
+    const useAsphalt = this.map.layout !== 'trenches' && this.map.layout !== 'desert' && this.map.layout !== 'swamp' && !this.map.snow;
     this.ribbon(main, 7.4, this.map.roadColor, useAsphalt ? this.asphaltTexture() : undefined);
     const cross: THREE.Vector2[] = [];
     for (let z = -HALF; z <= HALF; z += 4) cross.push(new THREE.Vector2(roadX(z), z));
@@ -537,6 +568,78 @@ export class World implements Environment {
         const gy = this.heightAt(sx, sz);
         roofParts.push(this.colorize(new THREE.CylinderGeometry(3.8, 3.8, 22, 12).translate(sx, gy + 11, sz), 0xb8bab6));
         this.colliders.add({ kind: 'cyl', x: sx, z: sz, r: 3.8, y0: gy - 1, y1: gy + 22 });
+      }
+    } else if (layout === 'desert') {
+      // Pustynna osada (gliniane domy z płaskimi dachami) + czerwone skały/płaskowyże
+      const adobe = [0xc9a87c, 0xb8966a, 0xd4b68c, 0xa8855c];
+      for (let t = -220; t <= 220; t += 24 + rnd() * 10) {
+        const x = V.x + t;
+        const z = roadZ(x) + (rnd() < 0.5 ? 18 + rnd() * 16 : -18 - rnd() * 16);
+        this.addBuilding(wallParts, roofParts, x, z, (rnd() - 0.5) * 0.4, 8 + rnd() * 5, 7 + rnd() * 4, 3.2 + rnd() * 2.8, 0, pick(adobe), 0x9c7b52);
+      }
+      // Skaliste ostańce / klify jako osłona
+      for (let r = 0; r < 22; r++) {
+        const rx = (rnd() - 0.5) * 1400;
+        const rz = (rnd() - 0.5) * 1400;
+        if (this.distToRoad(rx, rz) < 28 || Math.hypot(rx - this.home.x, rz - this.home.z) < 50) continue;
+        const rad = 10 + rnd() * 18;
+        const rh = 12 + rnd() * 22;
+        const gy = this.heightAt(rx, rz);
+        roofParts.push(this.colorize(new THREE.CylinderGeometry(rad * 0.65, rad, rh, 7).translate(rx, gy + rh * 0.45, rz), 0x9e6944));
+        this.colliders.add({ kind: 'cyl', x: rx, z: rz, r: rad * 0.82, y0: gy - 2, y1: gy + rh });
+      }
+    } else if (layout === 'mountains') {
+      // Górskie posterunki, betonowe schrony i maszty przekaźnikowe
+      for (let t = -260; t <= 260; t += 44) {
+        const x = V.x + t;
+        const z = roadZ(x) + (t % 88 === 0 ? 18 : -18);
+        this.addBuilding(wallParts, roofParts, x, z, (rnd() - 0.5) * 0.5, 9, 6, 3.5, 1.5, 0x7b7e78, 0x4c524e);
+      }
+      // Skaliste głazy na zboczach
+      for (let r = 0; r < 30; r++) {
+        const rx = (rnd() - 0.5) * 1400;
+        const rz = (rnd() - 0.5) * 1400;
+        if (this.distToRoad(rx, rz) < 18 || Math.hypot(rx - this.home.x, rz - this.home.z) < 40) continue;
+        const rad = 4 + rnd() * 8;
+        const gy = this.heightAt(rx, rz);
+        roofParts.push(this.colorize(new THREE.DodecahedronGeometry(rad, 0).translate(rx, gy + rad * 0.4, rz), 0x6f7476));
+        this.colliders.add({ kind: 'cyl', x: rx, z: rz, r: rad * 0.75, y0: gy - 1, y1: gy + rad * 1.1 });
+      }
+    } else if (layout === 'airfield') {
+      // Betonowy pas startowy (420m x 36m) wzdłuż drogi przy bazie
+      const rx = V.x;
+      const rz = V.y;
+      const gy = this.heightAt(rx, rz);
+      const runway = new THREE.Mesh(
+        new THREE.PlaneGeometry(440, 38).rotateX(-Math.PI / 2),
+        new THREE.MeshLambertMaterial({ color: 0x4c5054, map: this.asphaltTexture(), polygonOffset: true, polygonOffsetFactor: -3 }),
+      );
+      runway.position.set(rx, gy + 0.14, rz);
+      runway.receiveShadow = true;
+      this.group.add(runway);
+      // Hangary lotnicze wzdłuż pasa
+      for (let i = -3; i <= 3; i++) {
+        if (i === 0) continue;
+        const hx = rx + i * 54;
+        const hz = rz - 48;
+        this.addBuilding(wallParts, roofParts, hx, hz, 0, 36, 22, 8.5, 3.8, 0x8a9094, 0x525a60);
+      }
+      // Wieża kontroli lotów (wysoka z przeszklonym szczytem)
+      this.addBuilding(wallParts, roofParts, rx, rz + 46, 0, 9, 9, 22, 1.2, 0xc8ccc8, 0x3b4856);
+      // Zbiorniki paliwa
+      for (let k = 0; k < 4; k++) {
+        const sx = rx - 140 + k * 14;
+        const sz = rz + 52;
+        const sy = this.heightAt(sx, sz);
+        roofParts.push(this.colorize(new THREE.CylinderGeometry(5, 5, 10, 12).translate(sx, sy + 5, sz), 0xd4d6d2));
+        this.colliders.add({ kind: 'cyl', x: sx, z: sz, r: 5, y0: sy - 1, y1: sy + 10 });
+      }
+    } else if (layout === 'swamp') {
+      // Drewniane chaty na palach / posterunki przy grobli
+      for (let t = -220; t <= 220; t += 40) {
+        const x = V.x + t;
+        const z = roadZ(x) + (t % 80 === 0 ? 16 : -16);
+        this.addBuilding(wallParts, roofParts, x, z, (rnd() - 0.5) * 0.3, 7, 5.5, 2.8, 1.8, 0x5c4c3c, 0x3a3e32);
       }
     } else if (layout === 'trenches') {
       // Las i okopy: drewniano-ziemne bunkry, ziemianki i umocnienia z worków z piaskiem

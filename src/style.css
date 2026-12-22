@@ -102,6 +102,25 @@ canvas {
 .panel.main-wide .sub { text-align: center; margin-bottom: 18px; }
 .panel.main-wide button { display: block; width: 100%; margin: 8px 0; }
 .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.btn-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.shop-btn { background: #464e24; border-color: #9bb041; color: #ffe866; }
+.shop-btn:hover { background: #5a642e; }
+.cr { color: #ffe14a; font-family: 'Consolas', monospace; font-weight: bold; }
+.big-cr { font-size: 18px; margin: 6px 0; }
+.shop-hdr { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.ulist { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 18px; }
+.ucard {
+  background: rgba(14, 20, 14, 0.85);
+  border: 1px solid #3c4a30;
+  border-radius: 4px;
+  padding: 12px 14px;
+}
+.ucard-top { display: flex; justify-content: space-between; align-items: center; font-size: 15px; color: #e8ecd8; }
+.ucard-bot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+.ucard-bot button { margin: 0; padding: 7px 14px; font-size: 13px; }
+.ucard-bot button:disabled { opacity: 0.45; cursor: not-allowed; }
+.pips { color: #ffe14a; font-family: 'Consolas', monospace; letter-spacing: 2px; }
+.cur-lvl { font-size: 13px; color: #b6c2a6; }
 .mlist { display: flex; flex-direction: column; gap: 6px; max-height: 410px; overflow-y: auto; padding-right: 6px; }
 .map-tag { font-size: 13px; color: #c9d86b; margin: 4px 0 8px; }
 .mcard {

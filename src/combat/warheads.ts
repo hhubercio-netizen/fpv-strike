@@ -1,6 +1,7 @@
 import type { WarheadId } from '../core/settings';
 import type { DroneSpec } from '../drone/Drone';
 import type { DroneFrameDef } from '../drone/frames';
+import type { getUpgradeBonuses } from '../save/workshop';
 
 export interface WarheadSpec {
   id: WarheadId;
@@ -80,15 +81,34 @@ export const WARHEADS: Record<WarheadId, WarheadSpec> = {
 
 export const WARHEAD_ORDER: WarheadId[] = ['heat', 'frag', 'thermo', 'tandem'];
 
-/** Zwraca parametry wybranej ramy drona z doczepioną głowicą. */
-export function buildDroneSpec(frame: DroneFrameDef, w: WarheadSpec): DroneSpec {
+/** Zwraca parametry wybranej ramy drona z doczepioną głowicą i ulepszeniami z Warsztatu. */
+export function buildDroneSpec(
+  frame: DroneFrameDef,
+  w: WarheadSpec,
+  bonuses?: ReturnType<typeof getUpgradeBonuses>,
+): DroneSpec {
   const totalMass = frame.spec.mass + w.mass;
-  const twr = Math.max(2.6, frame.maxThrustN / (totalMass * 9.81));
+  const thrustMult = bonuses?.thrustMult ?? 1.0;
+  const batteryMult = bonuses?.batteryMult ?? 1.0;
+  const resMult = bonuses?.resistanceMult ?? 1.0;
+  const twr = Math.max(2.6, (frame.maxThrustN * thrustMult) / (totalMass * 9.81));
   return {
     ...frame.spec,
     name: `${frame.shortName} + ${w.shortName}`,
     mass: totalMass,
     twr,
+    capacityMah: Math.round(frame.spec.capacityMah * batteryMult),
+    cellResistance: frame.spec.cellResistance * resMult,
+  };
+}
+
+/** Zwraca głowicę ze wzmocnieniem obrażeń z Warsztatu (jeśli aktywne). */
+export function warheadWithBonus(w: WarheadSpec, damageMult: number): WarheadSpec {
+  if (damageMult <= 1.001) return w;
+  return {
+    ...w,
+    directDamage: Math.round(w.directDamage * damageMult),
+    splashDamage: Math.round(w.splashDamage * damageMult),
   };
 }
 

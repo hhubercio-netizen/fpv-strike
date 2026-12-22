@@ -300,11 +300,121 @@
     "enemyDrones": []
   },
   {
+    "id": "desert_convoy",
+    "title": "14. Pustynny konwój",
+    "mapId": "desert",
+    "type": "convoy",
+    "description": "Otwarta pustynia ze skalistymi klifami i silnym gorącym wiatrem. Chowaj się za skałami, zatrzymaj konwój pancerny i wyeliminuj uciekające pickupy!",
+    "recommendedFrame": "fpv7",
+    "recommendedWarhead": "heat",
+    "droneStock": 10,
+    "timeLimit": 320,
+    "windSpeed": 7.0,
+    "windDirDeg": 40,
+    "escapeX": 680,
+    "vehicles": [
+      { "kind": "tank", "anchor": "road", "x": -180, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "ifv", "anchor": "road", "x": -220, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "truck", "anchor": "road", "x": -260, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "car", "anchor": "road", "x": -300, "behavior": "flee", "roadDir": 1, "objective": true },
+      { "kind": "moto", "anchor": "road", "x": -330, "behavior": "flee", "roadDir": 1, "objective": true }
+    ],
+    "enemyDrones": []
+  },
+  {
+    "id": "mountain_ew",
+    "title": "15. Przełęcz WRE",
+    "mapId": "mountains",
+    "type": "fiber",
+    "description": "Wysokie szczyty blokują sygnał radiowy, a w dolinie stoją stacje WRE! Weź drona 7\" Światłowód (ulepsz szpulę w Warsztacie!) i oczyść przełęcz.",
+    "recommendedFrame": "fiber",
+    "recommendedWarhead": "tandem",
+    "droneStock": 9,
+    "timeLimit": 340,
+    "windSpeed": 6.5,
+    "windDirDeg": 155,
+    "vehicles": [
+      { "kind": "jammer", "anchor": "village_offset", "x": -65, "z": 18, "yaw": 0.5, "behavior": "static", "objective": true },
+      { "kind": "tank", "anchor": "village_offset", "x": 15, "z": -16, "yaw": 2.4, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "road", "x": 160, "behavior": "patrol", "roadDir": 1, "objective": true },
+      { "kind": "jammer", "anchor": "village_offset", "x": 95, "z": 24, "yaw": -1.2, "behavior": "static", "objective": true }
+    ],
+    "enemyDrones": [
+      { "kind": "fixed_wing", "anchor": "village_offset", "x": 0, "z": 0, "altitude": 95, "objective": false }
+    ]
+  },
+  {
+    "id": "airfield_raid",
+    "title": "16. Nalot na lotnisko",
+    "mapId": "airfield",
+    "type": "hunt",
+    "description": "Baza lotnicza wroga z pasem startowym i hangarami. Zniszcz stację WRE, czołgi, BWP i ciężarówki paliwowe ustawione na płycie lotniska!",
+    "recommendedFrame": "fpv10",
+    "recommendedWarhead": "tandem",
+    "droneStock": 10,
+    "timeLimit": 320,
+    "windSpeed": 5.5,
+    "windDirDeg": 270,
+    "vehicles": [
+      { "kind": "jammer", "anchor": "village_offset", "x": -90, "z": 10, "yaw": 0.2, "behavior": "static", "objective": true },
+      { "kind": "tank", "anchor": "village_offset", "x": -25, "z": -8, "yaw": 1.6, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "village_offset", "x": 45, "z": 6, "yaw": -1.4, "behavior": "static", "objective": true },
+      { "kind": "truck", "anchor": "village_offset", "x": -115, "z": 35, "yaw": 0.0, "behavior": "static", "objective": true },
+      { "kind": "truck", "anchor": "village_offset", "x": -95, "z": 35, "yaw": 0.0, "behavior": "static", "objective": true }
+    ],
+    "enemyDrones": [
+      { "kind": "fpv_hunter", "anchor": "village_offset", "x": 20, "z": 0, "altitude": 48, "objective": false }
+    ]
+  },
+  {
+    "id": "airfield_bomber",
+    "title": "17. Bombardowanie bazy",
+    "mapId": "airfield",
+    "type": "bomber",
+    "description": "Kolumna zaopatrzenia stoi na pasie startowym! Nadleć Bombowcem (Hexa) i zrzuć granaty (V + B/L2) na zaparkowane ciężarówki i pojazdy.",
+    "recommendedFrame": "bomber",
+    "recommendedWarhead": "thermo",
+    "droneStock": 6,
+    "timeLimit": 320,
+    "windSpeed": 4.5,
+    "windDirDeg": 180,
+    "vehicles": [
+      { "kind": "truck", "anchor": "home_offset", "x": 115, "z": -155, "yaw": 1.5, "behavior": "static", "objective": true },
+      { "kind": "truck", "anchor": "home_offset", "x": 140, "z": -165, "yaw": 1.5, "behavior": "static", "objective": true },
+      { "kind": "car", "anchor": "home_offset", "x": 165, "z": -150, "yaw": 0.4, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "home_offset", "x": 195, "z": -175, "yaw": -0.6, "behavior": "static", "objective": true },
+      { "kind": "moto", "anchor": "home_offset", "x": 130, "z": -135, "yaw": -1.1, "behavior": "static", "objective": true }
+    ],
+    "enemyDrones": []
+  },
+  {
+    "id": "swamp_dawn",
+    "title": "18. Świt nad bagnami",
+    "mapId": "swamp",
+    "type": "intercept",
+    "description": "Mglisty wschód słońca nad rozlewiskami. Przechwyć wszystkie wrogie drony (w tym ciężkie bombowce i Shahedy) oraz zniszcz stację WRE na grobli!",
+    "recommendedFrame": "interceptor",
+    "recommendedWarhead": "frag",
+    "droneStock": 11,
+    "timeLimit": 300,
+    "windSpeed": 4.0,
+    "windDirDeg": 115,
+    "vehicles": [
+      { "kind": "jammer", "anchor": "village_offset", "x": -35, "z": 12, "yaw": 0.4, "behavior": "static", "objective": true }
+    ],
+    "enemyDrones": [
+      { "kind": "recon", "anchor": "home_offset", "x": 110, "z": -175, "altitude": 46, "objective": true },
+      { "kind": "heavy_octo", "anchor": "home_offset", "x": 215, "z": -240, "altitude": 40, "objective": true },
+      { "kind": "fpv_hunter", "anchor": "home_offset", "x": 360, "z": -390, "altitude": 42, "objective": true },
+      { "kind": "loiter", "anchor": "home_offset", "x": 520, "z": -460, "altitude": 52, "objective": true }
+    ]
+  },
+  {
     "id": "free_hunt",
     "title": "Wolne polowanie (Sandbox)",
     "mapId": "steppe",
     "type": "free_hunt",
-    "description": "Wybierz dowolną z 6 map, dowolnego drona (w tym Światłowód i Bombowiec) oraz głowicę i poluj bez limitu dronów!",
+    "description": "Wybierz dowolną z 10 map, dowolnego drona (w tym Światłowód i Bombowiec) oraz głowicę i poluj bez limitu dronów!",
     "recommendedFrame": "fpv7",
     "recommendedWarhead": "heat",
     "droneStock": 0,
