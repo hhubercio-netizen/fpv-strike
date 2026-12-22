@@ -14,12 +14,22 @@ interface Particle {
   active: boolean;
 }
 
+interface Shockwave {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  age: number;
+  life: number;
+  maxScale: number;
+  active: boolean;
+}
+
 const MAX_PARTICLES = 260;
 
-/** Efekty wybuchów, ognia, odłamków i dymu z wraków. */
+/** Efekty wybuchów, fali uderzeniowej, ognia, odłamków i dymu z wraków. */
 export class Effects {
   readonly group = new THREE.Group();
   private pool: Particle[] = [];
+  private waves: Shockwave[] = [];
   private cursor = 0;
   private flashLight: THREE.PointLight;
   private flashTimer = 0;
@@ -42,6 +52,21 @@ export class Effects {
         kind: 'smoke',
         active: false,
       });
+    }
+
+    const ringGeo = new THREE.RingGeometry(0.75, 1.0, 24).rotateX(-Math.PI / 2);
+    for (let i = 0; i < 6; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffe8b0,
+        transparent: true,
+        opacity: 0.7,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.waves.push({ mesh, mat, age: 0, life: 0.45, maxScale: 12, active: false });
     }
 
     this.flashLight = new THREE.PointLight(0xffaa44, 0, 80, 1.5);
@@ -89,10 +114,20 @@ export class Effects {
   }
 
   explode(pos: THREE.Vector3, scale = 1): void {
-    // Błysk
+    // Błysk + fala uderzeniowa
     this.flashLight.position.copy(pos).add(new THREE.Vector3(0, 1.5, 0));
-    this.flashLight.intensity = 25 * scale;
+    this.flashLight.intensity = 28 * scale;
     this.flashTimer = 0.25;
+
+    const w = this.waves.find((x) => !x.active) ?? this.waves[0];
+    w.active = true;
+    w.age = 0;
+    w.life = 0.42;
+    w.maxScale = 9.5 * scale;
+    w.mesh.position.set(pos.x, pos.y + 0.35, pos.z);
+    w.mesh.scale.setScalar(0.8);
+    w.mat.opacity = 0.85;
+    w.mesh.visible = true;
 
     // Kula ognia
     const fireCount = Math.round(12 * scale);
@@ -190,6 +225,19 @@ export class Effects {
       this.flashTimer = Math.max(0, this.flashTimer - dt);
       this.flashLight.intensity *= Math.exp(-dt * 14);
       if (this.flashTimer === 0) this.flashLight.intensity = 0;
+    }
+
+    for (const w of this.waves) {
+      if (!w.active) continue;
+      w.age += dt;
+      if (w.age >= w.life) {
+        w.active = false;
+        w.mesh.visible = false;
+        continue;
+      }
+      const t = w.age / w.life;
+      w.mesh.scale.setScalar(0.8 + w.maxScale * (1 - (1 - t) * (1 - t)));
+      w.mat.opacity = (1 - t) * 0.78;
     }
 
     for (const p of this.pool) {

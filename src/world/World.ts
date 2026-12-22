@@ -61,8 +61,10 @@ export class World implements Environment {
     this.buildTerrain();
     if (this.map.frozenRiver) this.buildFrozenRiver();
     if (this.map.swampWater) this.buildSwampWater();
+    if (this.map.waterLevel !== undefined) this.buildWaterPlane(this.map.waterLevel, this.map.waterColor ?? 0x1d5b7a);
     this.buildRoads();
     this.buildBuildings();
+    this.buildCraters();
     this.buildTrees();
     this.buildPoles();
     this.buildHome();
@@ -100,7 +102,6 @@ export class World implements Environment {
     detail *= 0.3 + 0.7 * smoothstep(8, 40, Math.hypot(x - this.home.x, z - this.home.z));
     let h = large + detail;
     if (this.map.frozenRiver) {
-      // Zamarznięta rzeka płynąca łukiem wzdłuż Z
       const riverX = 75 + 70 * Math.sin(z / 260);
       const rd = Math.abs(x - riverX);
       if (rd < 42) {
@@ -108,7 +109,46 @@ export class World implements Environment {
         h = h * (1 - dip) - 3.5 * dip;
       }
     }
+    if (this.map.layout === 'canyon') {
+      // Głęboki skalisty kanion wzdłuż rzeki
+      const gorgeX = 85 + 85 * Math.sin(z / 230);
+      const gd = Math.abs(x - gorgeX);
+      if (gd < 85) {
+        const cut = smoothstep(85, 28, gd);
+        h = h * (1 - cut) - 14.5 * cut;
+      }
+    } else if (this.map.layout === 'coast') {
+      // Linia brzegowa i morze na wschodzie (x > 330)
+      const shoreX = 360 + 55 * Math.sin(z / 240);
+      if (x > shoreX - 50) {
+        const drop = smoothstep(shoreX - 50, shoreX + 80, x);
+        h = h * (1 - drop) - 10 * drop;
+      }
+    } else if (this.map.layout === 'dam') {
+      // Zbiornik wodny na północy za zaporą (z < -265)
+      if (z < -250) {
+        const basin = smoothstep(-250, -340, z);
+        h = h * (1 - basin) - 8 * basin;
+      }
+    }
     return h;
+  }
+
+  private buildWaterPlane(level: number, color: number): void {
+    const isDam = this.map.layout === 'dam';
+    const geo = new THREE.PlaneGeometry(WORLD_SIZE, isDam ? HALF - 260 : WORLD_SIZE);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.14,
+      metalness: 0.55,
+      transparent: true,
+      opacity: 0.88,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(0, level, isDam ? -260 - (HALF - 260) / 2 : 0);
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
   }
 
   private buildSwampWater(): void {
@@ -228,12 +268,17 @@ export class World implements Environment {
     if (dv < 340) out.lerp(_c.setHex(m.grassColor), smoothstep(340, 300, dv));
     const rd = this.distToRoad(x, z);
     if (rd < 9) out.lerp(_c.setHex(m.dirtColor), smoothstep(9, 5, rd));
+    // Piaszczysta plaża przy linii brzegowej na mapie Wybrzeże
+    if (m.layout === 'coast') {
+      const h = this.heightAt(x, z);
+      if (h < 1.2) out.lerp(_c.setHex(0xdfc790), smoothstep(1.2, -1.8, h));
+    }
     const n = 0.84 + 0.32 * fbm(x / 22, z / 22, 2);
     return out.multiplyScalar(n);
   }
 
   private detailTexture(): THREE.Texture {
-    const size = 256;
+    const size = 512;
     const cv = document.createElement('canvas');
     cv.width = cv.height = size;
     const ctx = cv.getContext('2d')!;
@@ -242,11 +287,11 @@ export class World implements Environment {
     for (let i = 0; i < size * size; i++) {
       const x = i % size;
       const y = Math.floor(i / size);
-      // Delikatne bruzdy pól + ziarno trawy/ziemi
-      const furrow = Math.sin(x * 0.25) * 10;
-      const grain = (rnd() - 0.5) * 44;
-      const patch = (fbm(x / 18, y / 18, 3) - 0.5) * 42;
-      const v = 212 + furrow + grain + patch;
+      const furrow = Math.sin(x * 0.18) * 11;
+      const grain = (rnd() - 0.5) * 48;
+      const patch = (fbm(x / 26, y / 26, 3) - 0.5) * 52;
+      const micro = (fbm(x / 7, y / 7, 2) - 0.5) * 24;
+      const v = 212 + furrow + grain + patch + micro;
       img.data[i * 4] = Math.max(0, Math.min(255, v));
       img.data[i * 4 + 1] = Math.max(0, Math.min(255, v * 0.99));
       img.data[i * 4 + 2] = Math.max(0, Math.min(255, v * 0.96));
@@ -634,6 +679,65 @@ export class World implements Environment {
         roofParts.push(this.colorize(new THREE.CylinderGeometry(5, 5, 10, 12).translate(sx, sy + 5, sz), 0xd4d6d2));
         this.colliders.add({ kind: 'cyl', x: sx, z: sz, r: 5, y0: sy - 1, y1: sy + 10 });
       }
+    } else if (layout === 'canyon') {
+      // Most nad kanionem wzdłuż głównej drogi + posterunki skalne
+      const bz = roadZ(85);
+      const bx = 85 + 85 * Math.sin(bz / 230);
+      const deckY = Math.max(this.heightAt(bx - 60, bz), this.heightAt(bx + 60, bz)) + 1.2;
+      const deck = new THREE.BoxGeometry(110, 2.2, 10).translate(bx, deckY, bz);
+      roofParts.push(this.colorize(deck, 0x7e7a74));
+      this.colliders.add(boxCollider(bx, deckY, bz, 55, 1.1, 5, 0));
+      for (const ox of [-35, 0, 35]) {
+        const pier = new THREE.BoxGeometry(4, 24, 8).translate(bx + ox, deckY - 12, bz);
+        roofParts.push(this.colorize(pier, 0x6b6762));
+        this.colliders.add(boxCollider(bx + ox, deckY - 12, bz, 2, 12, 4, 0));
+      }
+      for (let t = -180; t <= 180; t += 45) {
+        const px = V.x + t;
+        const pz = roadZ(px) + (t % 90 === 0 ? 18 : -18);
+        this.addBuilding(wallParts, roofParts, px, pz, 0.2, 8.5, 6.5, 3.2, 0.4, 0xb88d68, 0x7a563a);
+      }
+    } else if (layout === 'coast') {
+      // Latarnia morska + betonowe bunkry nadbrzeżne + osada rybacka
+      const lx = 335;
+      const lz = V.y - 35;
+      const lgy = this.heightAt(lx, lz);
+      roofParts.push(this.colorize(new THREE.CylinderGeometry(2.2, 3.6, 12, 12).translate(lx, lgy + 6, lz), 0xf0f0ec));
+      roofParts.push(this.colorize(new THREE.CylinderGeometry(1.9, 2.2, 8, 12).translate(lx, lgy + 16, lz), 0xc9382b));
+      roofParts.push(this.colorize(new THREE.CylinderGeometry(1.7, 1.9, 6, 12).translate(lx, lgy + 23, lz), 0xf0f0ec));
+      roofParts.push(this.colorize(new THREE.ConeGeometry(2.1, 3, 12).translate(lx, lgy + 27.5, lz), 0x2c3640));
+      this.colliders.add({ kind: 'cyl', x: lx, z: lz, r: 3.4, y0: lgy - 1, y1: lgy + 29 });
+      for (let k = -3; k <= 3; k++) {
+        const bz = V.y + k * 55;
+        const bx = 315 + 40 * Math.sin(bz / 240);
+        this.addBuilding(wallParts, roofParts, bx, bz, 0.1, 10, 8, 3.2, 0.3, 0x8a8c88, 0x626664);
+      }
+      for (let i = 0; i < 16; i++) {
+        const hx = V.x - 120 + (rnd() - 0.5) * 180;
+        const hz = V.y + (rnd() - 0.5) * 260;
+        if (this.distToRoad(hx, hz) > 10)
+          this.addBuilding(wallParts, roofParts, hx, hz, rnd() * 3, 8, 6.5, 3, 2, pick(WALLS), pick(ROOFS));
+      }
+    } else if (layout === 'dam') {
+      // Potężna betonowa zapora wodna na Z = -260 + elektrownia
+      const dx = 100;
+      const dz = -260;
+      const wall = new THREE.BoxGeometry(340, 26, 22).translate(dx, -2, dz);
+      roofParts.push(this.colorize(wall, 0x8e9290));
+      this.colliders.add(boxCollider(dx, -2, dz, 170, 13, 11, 0));
+      for (let ox = -140; ox <= 140; ox += 35) {
+        const butt = new THREE.BoxGeometry(7, 24, 14).translate(dx + ox, -3, dz + 15);
+        roofParts.push(this.colorize(butt, 0x7b807e));
+        this.colliders.add(boxCollider(dx + ox, -3, dz + 15, 3.5, 12, 7, 0));
+      }
+      // Hala elektrowni u podstawy zapory
+      this.addBuilding(wallParts, roofParts, dx, dz + 42, 0, 56, 22, 11, 1.5, 0x9aa09e, 0x50585e);
+      for (let i = 0; i < 12; i++) {
+        const hx = V.x + (rnd() - 0.5) * 240;
+        const hz = V.y + 40 + rnd() * 140;
+        if (this.distToRoad(hx, hz) > 10)
+          this.addBuilding(wallParts, roofParts, hx, hz, 0, 9, 7, 3.2, 2.2, pick(WALLS), pick(ROOFS));
+      }
     } else if (layout === 'swamp') {
       // Drewniane chaty na palach / posterunki przy grobli
       for (let t = -220; t <= 220; t += 40) {
@@ -748,6 +852,40 @@ export class World implements Environment {
     }
   }
 
+  /** Rozsiewa ciemne leje po ostrzale artyleryjskim (klimat pola walki). */
+  private buildCraters(): void {
+    const rnd = mulberry32(this.map.seed + 555);
+    const count = 90;
+    const geo = new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshLambertMaterial({
+      color: this.map.snow ? 0x626a72 : 0x2a241e,
+      transparent: true,
+      opacity: 0.72,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const p = new THREE.Vector3();
+    const s = new THREE.Vector3();
+    let n = 0;
+    for (let i = 0; i < count * 2 && n < count; i++) {
+      const x = (rnd() - 0.5) * 1400;
+      const z = (rnd() - 0.5) * 1400;
+      const y = this.heightAt(x, z);
+      if (this.map.waterLevel !== undefined && y < this.map.waterLevel + 0.5) continue;
+      if (this.map.swampWater && y < -1.8) continue;
+      const rad = 1.6 + rnd() * 3.4;
+      m.compose(p.set(x, y + 0.06, z), q, s.set(rad, 1, rad));
+      mesh.setMatrixAt(n++, m);
+    }
+    mesh.count = n;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+  }
+
   // ------------------------------------------------------------------ drzewa
 
   private buildTrees(): void {
@@ -772,6 +910,8 @@ export class World implements Environment {
         const riverX = 75 + 70 * Math.sin(z / 260);
         if (Math.abs(x - riverX) < 36) return false;
       }
+      if (this.map.waterLevel !== undefined && this.heightAt(x, z) < this.map.waterLevel + 1.2) return false;
+      if (this.map.swampWater && this.heightAt(x, z) < -1.6) return false;
       return true;
     };
 
@@ -852,9 +992,9 @@ export class World implements Environment {
       mk(x, z, 'garden');
     }
 
-    // instancje: pnie + 2-warstwowe korony (bardziej naturalny pokrój drzew, lekkie dla FPS)
+    // instancje: pnie + 2-warstwowe korony (iglaste stożki lub liściaste korony)
     const trunkGeo = new THREE.CylinderGeometry(0.14, 0.28, 1, 5).translate(0, 0.5, 0);
-    const crownGeo = new THREE.IcosahedronGeometry(1, 0);
+    const crownGeo = this.map.conifers ? new THREE.ConeGeometry(1.15, 1.9, 6) : new THREE.IcosahedronGeometry(1, 0);
     const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x4b3b2c }), trees.length);
     const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshLambertMaterial({ flatShading: true }), trees.length * 2);
     const m = new THREE.Matrix4();

@@ -55,24 +55,29 @@ npm.cmd run build    # wersja produkcyjna w dist/
 - **Osłona (LOS)**: chowanie się za budynkami, drzewami i wzgórzami przerywa ostrzał z KM.
 - **Kampania 15 misji** w tym **0. Szkoła latania** z bramkami FPV oraz **Wolne polowanie** z wyborem dowolnej z 6 map.
 
-## Etap 5 (gotowy): 10 map, kampania 20 misji, Warsztat, kredyty i szlif
+## Etap 5+ (gotowy): 14 map, kampania 24 misji, Warsztat, odbicia PBR i API pod trening AI
 
-- **10 pełnych map** (`src/maps/maps.ts`):
+- **14 pełnych map** (`src/maps/maps.ts`):
   1. Step i wioska
   2. Las i okopy
   3. Zrujnowane miasto
   4. Port i przemysł
   5. Zima nad rzeką
   6. Noc (Termowizja White-Hot + zielona Noktowizja NVG pod `T` / `L3`)
-  7. Pustynia i kanion (wydmy, czerwone skały, gliniana osada)
-  8. Górska przełęcz (wysokie strome szczyty, kręta dolina)
-  9. Baza lotnicza (pas startowy, hangary łukowe, wieża kontroli, zbiorniki paliwa)
-  10. Bagna o świcie (wschód słońca, niska mgła, rozlewiska wodne)
-- **Warsztat FPV i waluta (`CR`)** (`src/save/workshop.ts`):
-  - Kredyty za każdy zniszczony cel (+100 do +300 CR) oraz za ukończenie misji (+350 + premia za gwiazdki).
-  - 5 linii ulepszeń (poziomy 0–3): **Silniki** (większy TWR), **Bateria Li-Ion** (+mAh, mniejszy przysiad), **VTX + Antena** (do 3 km zasięgu i odporność na WRE), **Szpula światłowodu** (do 1850 m kabla), **Wzmocniona rama i zasobnik** (do 4 trafień KM, 6 granatów dla Bombowca, +15% obrażeń).
-- **20 misji** (`src/missions/missions.json`): Szkoła latania + 18 misji kampanii na wszystkich 10 mapach + Wolne polowanie z wyborem dowolnej z 10 map.
-- **Ustawienia grafiki i optymalizacja**: wybór jakości grafiki (`Niska / Średnia / Wysoka`), stylu obrazu FPV (`Analogowy chunky / Cyfrowy ostry`) oraz podział bundla (`vite.config.ts`).
+  7. Pustynia i kanion
+  8. Górska przełęcz
+  9. Baza lotnicza
+  10. Bagna o świcie
+  11. Kanion rzeczny (głęboki wąwóz, rzeka, most)
+  12. Wybrzeże i klify (morze, plaża, bunkry, latarnia morska)
+  13. Zapora i jezioro (betonowa tama wodna i elektrownia)
+  14. Złota jesień (golden hour, czerwono-złote lasy)
+- **Ulepszona grafika**: środowisko odbić PBR (`RoomEnvironment`), odbijająca woda i szyby, felgi i światła w pojazdach, drzewa iglaste (stożki) w górach/lesie/zimie, leje artyleryjskie oraz fale uderzeniowe przy wybuchach.
+- **Warsztat FPV i waluta (`CR`)** (`src/save/workshop.ts`): 5 linii ulepszeń (poziomy 0–3).
+- **24 misje** (`src/missions/missions.json`): Szkoła latania + 22 misje kampanii na wszystkich 14 mapach + Wolne polowanie.
+- **Gotowe pod trening AI (RL / PPO / NEAT)** (`src/ai/AiBridge.ts`):
+  - W przeglądarce dostępne jest `window.__fpvAI` (`setEnabled`, `setAction`, `getObservation`, `reset`, `startMission`).
+  - Fizyka lotu (`src/drone/Drone.ts`) i kolizje są niezależne od grafiki — można je uruchamiać headless w Node.js tysiące razy na sekundę.
 
 ## Struktura
 

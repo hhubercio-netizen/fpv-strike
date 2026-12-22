@@ -147,7 +147,7 @@ export class Menu {
     this.root.innerHTML = `
       <div class="panel main-wide">
         <h1>FPV STRIKE</h1>
-        <p class="sub">10 map, ${MISSIONS.length} misji, warsztat ulepszeń &bull; ★ ${totalStars}/${maxStars} &bull; <span class="cr">${this.workshop.credits} CR</span></p>
+        <p class="sub">${MAP_ORDER.length} map, ${MISSIONS.length} misji, warsztat ulepszeń &bull; ★ ${totalStars}/${maxStars} &bull; <span class="cr">${this.workshop.credits} CR</span></p>
         <div class="cols">
           <div>
             <h3>Kampania i tryby (${MISSIONS.length})</h3>

@@ -135,9 +135,12 @@ export class Vehicle {
 
   private buildModel(kind: VehicleKind): void {
     const g = this.group;
-    const rubber = this.mat(0x1e1e1e);
-    const darkMetal = this.mat(0x303330);
-    const glass = this.mat(0x6d8ea3);
+    const rubber = this.mat(0x1b1c1e, 0.1, 0.9);
+    const rim = this.mat(0x70757a, 0.75, 0.35);
+    const darkMetal = this.mat(0x2e3230, 0.55, 0.45);
+    const glass = this.mat(0x284052, 0.88, 0.12);
+    const headLight = this.mat(0xfff4c4, 0.15, 0.2);
+    const tailLight = this.mat(0xc9261e, 0.2, 0.3);
 
     if (kind === 'moto') {
       const frame = this.mat(0x4c5838);
@@ -165,12 +168,17 @@ export class Vehicle {
       g.add(box(1.66, 0.5, 1.7, glass, 0, 1.34, -0.35));
       // paka z tyłu
       g.add(box(1.7, 0.35, 1.75, bed, 0, 1.05, 1.25));
-      // 4 koła
+      // 4 koła z felgami + światła
       for (const sx of [-0.94, 0.94]) {
         for (const sz of [-1.35, 1.35]) {
           g.add(cyl(0.38, 0.38, 0.28, 12, rubber, sx, 0.38, sz, 0, Math.PI / 2));
+          g.add(cyl(0.2, 0.2, 0.3, 8, rim, sx, 0.38, sz, 0, Math.PI / 2));
         }
       }
+      g.add(box(0.28, 0.16, 0.08, headLight, -0.68, 0.78, -2.21));
+      g.add(box(0.28, 0.16, 0.08, headLight, 0.68, 0.78, -2.21));
+      g.add(box(0.24, 0.16, 0.08, tailLight, -0.74, 0.78, 2.21));
+      g.add(box(0.24, 0.16, 0.08, tailLight, 0.74, 0.78, 2.21));
       return;
     }
 
@@ -187,12 +195,15 @@ export class Vehicle {
       // skrzynia ładunkowa z plandeką
       g.add(box(2.45, 0.75, 4.4, olive, 0, 1.3, 1.35));
       g.add(box(2.38, 1.35, 4.25, canvas, 0, 2.32, 1.35));
-      // 6 kół
+      // 6 kół z felgami + światła
       for (const sx of [-1.18, 1.18]) {
         for (const sz of [-2.55, 0.75, 2.2]) {
           g.add(cyl(0.55, 0.55, 0.38, 12, rubber, sx, 0.55, sz, 0, Math.PI / 2));
+          g.add(cyl(0.28, 0.28, 0.4, 8, rim, sx, 0.55, sz, 0, Math.PI / 2));
         }
       }
+      g.add(box(0.3, 0.2, 0.08, headLight, -0.82, 1.05, -3.64));
+      g.add(box(0.3, 0.2, 0.08, headLight, 0.82, 1.05, -3.64));
       return;
     }
 
@@ -245,11 +256,10 @@ export class Vehicle {
     }
 
     // tank
-    const armor = this.mat(0x475236, 0.28, 0.68, true);
-    const era = this.mat(0x3a432d, 0.25, 0.72, false);
-    const engineGrille = this.mat(0x262922, 0.35, 0.8);
-    const cageMat = this.mat(0x3c3c3c, 0.45, 0.6);
-    const headLight = this.mat(0xfff4c4, 0.1, 0.3);
+    const armor = this.mat(0x475236, 0.32, 0.62, true);
+    const era = this.mat(0x3a432d, 0.28, 0.68, false);
+    const engineGrille = this.mat(0x262922, 0.4, 0.75);
+    const cageMat = this.mat(0x3c3c3c, 0.5, 0.55);
     // kadłub
     g.add(box(3.2, 0.95, 6.8, armor, 0, 0.95, 0));
     // kostki pancerza reaktywnego ERA z przodu i na bokach

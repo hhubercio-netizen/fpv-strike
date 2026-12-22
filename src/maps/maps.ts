@@ -10,7 +10,11 @@ export type MapId =
   | 'desert'
   | 'mountains'
   | 'airfield'
-  | 'swamp';
+  | 'swamp'
+  | 'canyon'
+  | 'coast'
+  | 'dam'
+  | 'autumn';
 
 export interface MapDef {
   id: MapId;
@@ -22,7 +26,21 @@ export interface MapDef {
   /** Gęstość lasów / pasów drzew (0.1..2.0). */
   treeDensity: number;
   /** Typ zabudowy. */
-  layout: 'village' | 'trenches' | 'city' | 'industrial' | 'winter' | 'night' | 'desert' | 'mountains' | 'airfield' | 'swamp';
+  layout:
+    | 'village'
+    | 'trenches'
+    | 'city'
+    | 'industrial'
+    | 'winter'
+    | 'night'
+    | 'desert'
+    | 'mountains'
+    | 'airfield'
+    | 'swamp'
+    | 'canyon'
+    | 'coast'
+    | 'dam'
+    | 'autumn';
   /** Kolory pól i trawy. */
   fieldColors: number[];
   grassColor: number;
@@ -30,9 +48,12 @@ export interface MapDef {
   roadColor: number;
   treeHueRange: [number, number];
   treeLightRange: [number, number];
+  conifers?: boolean;
   snow?: boolean;
   frozenRiver?: boolean;
   swampWater?: boolean;
+  waterLevel?: number;
+  waterColor?: number;
   night?: boolean;
   fogColor: number;
   fogNear: number;
@@ -88,6 +109,7 @@ export const MAPS: Record<MapId, MapDef> = {
     roadColor: 0x5e503f,
     treeHueRange: [0.26, 0.36],
     treeLightRange: [0.15, 0.25],
+    conifers: true,
     fogColor: 0xaab8b2,
     fogNear: 110,
     fogFar: 1050,
@@ -175,6 +197,7 @@ export const MAPS: Record<MapId, MapDef> = {
     roadColor: 0x6a727a,
     treeHueRange: [0.35, 0.45],
     treeLightRange: [0.22, 0.35],
+    conifers: true,
     snow: true,
     frozenRiver: true,
     fogColor: 0xd4e0eb,
@@ -265,6 +288,7 @@ export const MAPS: Record<MapId, MapDef> = {
     roadColor: 0x3f4144,
     treeHueRange: [0.3, 0.38],
     treeLightRange: [0.14, 0.22],
+    conifers: true,
     fogColor: 0xb8cad8,
     fogNear: 150,
     fogFar: 1350,
@@ -339,6 +363,129 @@ export const MAPS: Record<MapId, MapDef> = {
       cloudDensity: 0.65,
     },
   },
+  canyon: {
+    id: 'canyon',
+    name: '11. Kanion rzeczny',
+    subtitle: 'Strome czerwone ściany kanionu, rzeka na dnie i mosty taktyczne',
+    seed: 1620,
+    hillScale: 1.8,
+    treeDensity: 0.25,
+    layout: 'canyon',
+    fieldColors: [0xb4734d, 0xa2603c, 0xc4865c, 0x965938, 0xb87c52],
+    grassColor: 0x9e6c45,
+    dirtColor: 0x875436,
+    roadColor: 0x5c4638,
+    treeHueRange: [0.16, 0.24],
+    treeLightRange: [0.2, 0.28],
+    waterLevel: -8.5,
+    waterColor: 0x1f6270,
+    fogColor: 0xe0bba0,
+    fogNear: 180,
+    fogFar: 1500,
+    sunIntensity: 2.55,
+    hemiSky: 0xffe0be,
+    hemiGround: 0x8a5234,
+    hemiIntensity: 1.2,
+    sky: {
+      zenith: 0x2662a8,
+      horizon: 0xe0bba0,
+      sunColor: 0xfff0c4,
+      cloudColor: 0xfff0de,
+      cloudDensity: 0.3,
+    },
+  },
+  coast: {
+    id: 'coast',
+    name: '12. Wybrzeże i klify',
+    subtitle: 'Błękitne morze, piaszczysta plaża, bunkry nadbrzeżne i latarnia morska',
+    seed: 1812,
+    hillScale: 0.9,
+    treeDensity: 0.65,
+    layout: 'coast',
+    fieldColors: [0x6e8c4c, 0x7b9855, 0xc9b88a, 0x628044],
+    grassColor: 0x698848,
+    dirtColor: 0xcab686,
+    roadColor: 0x45484c,
+    treeHueRange: [0.24, 0.34],
+    treeLightRange: [0.2, 0.3],
+    waterLevel: -3.2,
+    waterColor: 0x165a8a,
+    fogColor: 0xbcd8ea,
+    fogNear: 200,
+    fogFar: 1650,
+    sunIntensity: 2.5,
+    hemiSky: 0xd8f0ff,
+    hemiGround: 0x627c60,
+    hemiIntensity: 1.25,
+    sky: {
+      zenith: 0x1e66b8,
+      horizon: 0xbcd8ea,
+      sunColor: 0xfff7dc,
+      cloudColor: 0xf8fbff,
+      cloudDensity: 0.42,
+    },
+  },
+  dam: {
+    id: 'dam',
+    name: '13. Zapora i jezioro',
+    subtitle: 'Potężna betonowa tama wodna, zbiornik retencyjny i elektrownia',
+    seed: 2048,
+    hillScale: 1.65,
+    treeDensity: 1.05,
+    layout: 'dam',
+    fieldColors: [0x4c683a, 0x5c7244, 0x6a6e64, 0x465e36],
+    grassColor: 0x4e6a3c,
+    dirtColor: 0x6a6860,
+    roadColor: 0x42464a,
+    treeHueRange: [0.28, 0.36],
+    treeLightRange: [0.16, 0.25],
+    conifers: true,
+    waterLevel: 4.5,
+    waterColor: 0x1d4e66,
+    fogColor: 0xb8ccd8,
+    fogNear: 160,
+    fogFar: 1450,
+    sunIntensity: 2.3,
+    hemiSky: 0xd2e4f4,
+    hemiGround: 0x465440,
+    hemiIntensity: 1.15,
+    sky: {
+      zenith: 0x2e609c,
+      horizon: 0xb8ccd8,
+      sunColor: 0xfff2d2,
+      cloudColor: 0xf2f6fa,
+      cloudDensity: 0.56,
+    },
+  },
+  autumn: {
+    id: 'autumn',
+    name: '14. Złota jesień',
+    subtitle: 'Złocisto-czerwone lasy, popołudniowe słońce (golden hour) i kręte drogi',
+    seed: 2290,
+    hillScale: 1.1,
+    treeDensity: 1.35,
+    layout: 'autumn',
+    fieldColors: [0x9e7a3c, 0x866838, 0x6f7339, 0xb08442, 0x7c5a38],
+    grassColor: 0x7b6f38,
+    dirtColor: 0x6e563c,
+    roadColor: 0x3b3b3d,
+    treeHueRange: [0.03, 0.14],
+    treeLightRange: [0.28, 0.42],
+    fogColor: 0xe6be96,
+    fogNear: 150,
+    fogFar: 1380,
+    sunIntensity: 2.45,
+    hemiSky: 0xffd7a8,
+    hemiGround: 0x6e5234,
+    hemiIntensity: 1.15,
+    sky: {
+      zenith: 0x38588c,
+      horizon: 0xe8b888,
+      sunColor: 0xffd584,
+      cloudColor: 0xffe2be,
+      cloudDensity: 0.52,
+    },
+  },
 };
 
 export const MAP_ORDER: MapId[] = [
@@ -352,4 +499,8 @@ export const MAP_ORDER: MapId[] = [
   'mountains',
   'airfield',
   'swamp',
+  'canyon',
+  'coast',
+  'dam',
+  'autumn',
 ];

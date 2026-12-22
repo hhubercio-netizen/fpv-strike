@@ -410,11 +410,97 @@
     ]
   },
   {
+    "id": "canyon_bridge",
+    "title": "19. Most nad kanionem",
+    "mapId": "canyon",
+    "type": "convoy",
+    "description": "Kolumna pancerna przeprawia się drogą przez głęboki skalisty kanion! Leć nisko wzdłuż rzeki, wyskocz zza krawędzi i zatrzymaj konwój.",
+    "recommendedFrame": "fpv7",
+    "recommendedWarhead": "heat",
+    "droneStock": 10,
+    "timeLimit": 320,
+    "windSpeed": 6.0,
+    "windDirDeg": 35,
+    "escapeX": 680,
+    "vehicles": [
+      { "kind": "ifv", "anchor": "road", "x": -180, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "tank", "anchor": "road", "x": -220, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "truck", "anchor": "road", "x": -260, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "car", "anchor": "road", "x": -300, "behavior": "flee", "roadDir": 1, "objective": true }
+    ],
+    "enemyDrones": []
+  },
+  {
+    "id": "coast_bunkers",
+    "title": "20. Desant na wybrzeżu",
+    "mapId": "coast",
+    "type": "hunt",
+    "description": "Nadbrzeżne bunkry przy latarni morskiej osłaniają stację WRE i BWP na plaży. Wykorzystaj klify jako osłonę i oczyść wybrzeże!",
+    "recommendedFrame": "fiber",
+    "recommendedWarhead": "tandem",
+    "droneStock": 10,
+    "timeLimit": 320,
+    "windSpeed": 7.5,
+    "windDirDeg": 265,
+    "vehicles": [
+      { "kind": "jammer", "anchor": "village_offset", "x": -40, "z": -15, "yaw": 0.3, "behavior": "static", "objective": true },
+      { "kind": "tank", "anchor": "village_offset", "x": 10, "z": 25, "yaw": 1.8, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "village_offset", "x": -75, "z": 38, "yaw": -0.7, "behavior": "static", "objective": true },
+      { "kind": "moto", "anchor": "road", "x": 140, "behavior": "flee", "roadDir": -1, "objective": true }
+    ],
+    "enemyDrones": [
+      { "kind": "recon", "anchor": "village_offset", "x": 0, "z": 0, "altitude": 52, "objective": false }
+    ]
+  },
+  {
+    "id": "dam_defense",
+    "title": "21. Obrona zapory",
+    "mapId": "dam",
+    "type": "bomber",
+    "description": "Przy elektrowni pod zaporą wodną stoi kolumna pojazdów i BWP. Użyj Bombowca (Hexa) i kamery zrzutu (V + B/L2) albo klasycznego FPV, aby oczyścić teren!",
+    "recommendedFrame": "bomber",
+    "recommendedWarhead": "thermo",
+    "droneStock": 8,
+    "timeLimit": 320,
+    "windSpeed": 5.0,
+    "windDirDeg": 140,
+    "vehicles": [
+      { "kind": "truck", "anchor": "home_offset", "x": 105, "z": -145, "yaw": 1.4, "behavior": "static", "objective": true },
+      { "kind": "truck", "anchor": "home_offset", "x": 135, "z": -160, "yaw": 1.4, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "home_offset", "x": 170, "z": -180, "yaw": -0.5, "behavior": "static", "objective": true },
+      { "kind": "car", "anchor": "home_offset", "x": 150, "z": -130, "yaw": 0.3, "behavior": "static", "objective": true }
+    ],
+    "enemyDrones": []
+  },
+  {
+    "id": "autumn_storm",
+    "title": "22. Złota jesień (Finał)",
+    "mapId": "autumn",
+    "type": "ew",
+    "description": "Finałowa operacja o złotej godzinie! W jesiennej wiosce stoi stacja WRE, dwa czołgi, BWP, a niebo patroluje ciężki bombowiec i wrogi FPV.",
+    "recommendedFrame": "fpv10",
+    "recommendedWarhead": "tandem",
+    "droneStock": 12,
+    "timeLimit": 360,
+    "windSpeed": 5.5,
+    "windDirDeg": 200,
+    "vehicles": [
+      { "kind": "jammer", "anchor": "village_offset", "x": -30, "z": 15, "yaw": 0.5, "behavior": "static", "objective": true },
+      { "kind": "tank", "anchor": "village_offset", "x": 25, "z": -20, "yaw": 2.2, "behavior": "static", "objective": true },
+      { "kind": "tank", "anchor": "village_offset", "x": -65, "z": -25, "yaw": 0.9, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "road", "x": 140, "behavior": "patrol", "roadDir": 1, "objective": true }
+    ],
+    "enemyDrones": [
+      { "kind": "heavy_octo", "anchor": "village_offset", "x": 0, "z": 0, "altitude": 45, "objective": true },
+      { "kind": "fpv_hunter", "anchor": "home_offset", "x": 340, "z": -360, "altitude": 44, "objective": true }
+    ]
+  },
+  {
     "id": "free_hunt",
     "title": "Wolne polowanie (Sandbox)",
     "mapId": "steppe",
     "type": "free_hunt",
-    "description": "Wybierz dowolną z 10 map, dowolnego drona (w tym Światłowód i Bombowiec) oraz głowicę i poluj bez limitu dronów!",
+    "description": "Wybierz dowolną z 14 map, dowolnego drona (w tym Światłowód i Bombowiec) oraz głowicę i poluj bez limitu dronów!",
     "recommendedFrame": "fpv7",
     "recommendedWarhead": "heat",
     "droneStock": 0,

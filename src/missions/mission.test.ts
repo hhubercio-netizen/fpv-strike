@@ -17,9 +17,9 @@ const flat: Environment = {
 };
 
 describe('missions', () => {
-  it('loads 20 valid campaign/sandbox missions across all 10 maps', () => {
-    expect(MISSIONS.length).toBe(20);
-    expect(MAP_ORDER.length).toBe(10);
+  it('loads 24 valid campaign/sandbox missions across all 14 maps', () => {
+    expect(MISSIONS.length).toBe(24);
+    expect(MAP_ORDER.length).toBe(14);
     const usedMaps = new Set<string>();
     for (const m of MISSIONS) {
       expect(m.id.length).toBeGreaterThan(0);

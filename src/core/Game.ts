@@ -3,7 +3,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { loadSettings, saveSettings, type Settings } from './settings';
+import type { AiObservation } from '../ai/AiBridge';
 import { Input, type Sticks } from '../input/Input';
 import { Drone } from '../drone/Drone';
 import { DRONE_FRAMES, FRAME_ORDER } from '../drone/frames';
@@ -104,6 +106,8 @@ export class Game {
   private tiltQ = new THREE.Quaternion();
   private replay: ImpactReplay | null = null;
   private jammedSticks: Sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
+  private aiEnabled = false;
+  private aiAction: Sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -116,6 +120,11 @@ export class Game {
     container.appendChild(this.renderer.domElement);
 
     const m0 = MAPS.steppe;
+    // Środowisko odbić (PMREM) dla realistycznego połysku metalu, szyb pojazdów i wody
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
     this.scene.background = new THREE.Color(m0.fogColor);
     this.scene.fog = new THREE.Fog(m0.fogColor, m0.fogNear, m0.fogFar);
     this.hemi = new THREE.HemisphereLight(m0.hemiSky, m0.hemiGround, m0.hemiIntensity);
@@ -172,10 +181,82 @@ export class Game {
 
     this.applyGraphics();
     this.setupMission(MISSIONS[1] ?? MISSIONS[0]);
+    this.exposeAiBridge();
 
     window.addEventListener('resize', () => this.resize());
     this.resize();
     requestAnimationFrame(this.loop);
+  }
+
+  private exposeAiBridge(): void {
+    window.__fpvAI = {
+      setEnabled: (on: boolean) => {
+        this.aiEnabled = on;
+      },
+      setAction: (s: Sticks) => {
+        this.aiAction.throttle = Math.max(0, Math.min(1, s.throttle));
+        this.aiAction.yaw = Math.max(-1, Math.min(1, s.yaw));
+        this.aiAction.pitch = Math.max(-1, Math.min(1, s.pitch));
+        this.aiAction.roll = Math.max(-1, Math.min(1, s.roll));
+      },
+      getObservation: (): AiObservation => {
+        const d = this.drone;
+        const h = this.world.home;
+        let bestDist = Infinity;
+        let bestRel: [number, number, number] | null = null;
+        for (const v of this.targets.vehicles) {
+          if (v.state === 'destroyed') continue;
+          const c = v.getWorldCenter(_tmp);
+          const dist = c.distanceTo(d.pos);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestRel = [c.x - d.pos.x, c.y - d.pos.y, c.z - d.pos.z];
+          }
+        }
+        for (const ed of this.targets.enemyDrones) {
+          if (ed.destroyed || ed.reachedTarget) continue;
+          const dist = ed.pos.distanceTo(d.pos);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestRel = [ed.pos.x - d.pos.x, ed.pos.y - d.pos.y, ed.pos.z - d.pos.z];
+          }
+        }
+        const ng = this.gates.nextGate;
+        if (ng) {
+          const dist = ng.pos.distanceTo(d.pos);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestRel = [ng.pos.x - d.pos.x, ng.pos.y - d.pos.y, ng.pos.z - d.pos.z];
+          }
+        }
+        return {
+          pos: [d.pos.x - h.x, d.pos.y - h.y, d.pos.z - h.z],
+          agl: d.pos.y - this.world.heightAt(d.pos.x, d.pos.z),
+          vel: [d.vel.x, d.vel.y, d.vel.z],
+          quat: [d.quat.x, d.quat.y, d.quat.z, d.quat.w],
+          angVel: [d.angVel.x, d.angVel.y, d.angVel.z],
+          wind: [this.wind.current.x, this.wind.current.z],
+          nearestTargetRel: bestRel,
+          nearestTargetDist: Number.isFinite(bestDist) ? bestDist : -1,
+          state: d.state,
+          objectivesDone: this.targets.objectivesDone + this.gates.passedCount,
+          objectivesTotal: this.targets.objectivesTotal + this.gates.total,
+        };
+      },
+      reset: (autoArm = true) => {
+        this.respawn();
+        if (autoArm) {
+          this.drone.throttle = 0;
+          this.drone.tryArm();
+        }
+      },
+      startMission: (id: string) => {
+        const m = MISSIONS.find((x) => x.id === id);
+        if (!m) return false;
+        this.startMission(m);
+        return true;
+      },
+    };
   }
 
   private bonuses() {
@@ -507,7 +588,7 @@ export class Game {
     }
 
     const actions = this.input.update(dt);
-    const sticks = this.input.sticks;
+    const sticks = this.aiEnabled ? this.aiAction : this.input.sticks;
     const d = this.drone;
     const frame = this.currentFrame();
     const bon = this.bonuses();
