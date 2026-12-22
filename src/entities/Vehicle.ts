@@ -403,10 +403,18 @@ export class Vehicle {
       m.color.setHex(this.originalColors[i]).multiplyScalar(factor);
       if (this.thermal) {
         m.emissive.setHex(0xffffff);
-        m.emissiveIntensity = this.state === 'destroyed' ? 1.8 : 1.45;
+        m.emissiveIntensity = this.state === 'destroyed' ? 2.0 : 1.7;
+        if (m.fog) {
+          m.fog = false;
+          m.needsUpdate = true;
+        }
       } else {
         m.emissive.setHex(0x000000);
         m.emissiveIntensity = 0;
+        if (!m.fog) {
+          m.fog = true;
+          m.needsUpdate = true;
+        }
       }
     }
   }

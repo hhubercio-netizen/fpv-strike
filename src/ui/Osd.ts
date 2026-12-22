@@ -27,7 +27,7 @@ export interface OsdData {
   warhead: string;
   inCover: boolean;
   spotted: boolean;
-  thermal: boolean;
+  visionMode: 'normal' | 'thermal' | 'nvg';
   dropCam: boolean;
   fiberUsed: number;
   fiberMax: number;
@@ -139,8 +139,8 @@ export class Osd {
     this.el.targets.textContent = `CELE ${d.targetsDestroyed}/${d.targetsTotal}${gateTxt}`;
 
     const bombTxt = d.bombsMax > 0 ? ` | GRANATY ${d.bombsLeft}/${d.bombsMax}` : '';
-    const thermoTxt = d.thermal ? ' | TERMO' : '';
-    this.el.warhead.textContent = `${d.frame} | ${d.warhead}${bombTxt}${thermoTxt}`;
+    const visTxt = d.visionMode === 'thermal' ? ' | TERMO' : d.visionMode === 'nvg' ? ' | NOKTO (NVG)' : '';
+    this.el.warhead.textContent = `${d.frame} | ${d.warhead}${bombTxt}${visTxt}`;
     this.el.wind.textContent =
       d.windSpeed > 0.4 ? `WIATR ${arrowFor(d.windRelAngle)} ${d.windSpeed.toFixed(1)} M/S` : 'WIATR 0 M/S';
 

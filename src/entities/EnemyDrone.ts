@@ -256,7 +256,11 @@ export class EnemyDrone {
       const m = (o as THREE.Mesh).material;
       if (m instanceof THREE.MeshStandardMaterial) {
         m.emissive.setHex(on ? 0xffffff : 0x000000);
-        m.emissiveIntensity = on ? 1.6 : 0;
+        m.emissiveIntensity = on ? 1.8 : 0;
+        if (m.fog === on) {
+          m.fog = !on;
+          m.needsUpdate = true;
+        }
       }
     });
   }

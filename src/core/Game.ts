@@ -73,7 +73,7 @@ export class Game {
 
   private view: 'fpv' | 'chase' = 'fpv';
   private dropCam = false;
-  private thermal = false;
+  private visionMode: 'normal' | 'thermal' | 'nvg' = 'normal';
   private fiberUsed = 0;
   private bombsLeft = 0;
   private droneHitsTaken = 0;
@@ -207,8 +207,8 @@ export class Game {
       this.gates.clear();
     }
 
-    this.thermal = Boolean(m.thermal || MAPS[targetMap].night);
-    this.targets.setThermal(this.thermal);
+    this.visionMode = m.thermal || MAPS[targetMap].night ? 'thermal' : 'normal';
+    this.targets.setThermal(this.visionMode === 'thermal');
     this.osd.clearMarkers();
     this.respawn();
   }
@@ -477,9 +477,16 @@ export class Game {
       }
 
       if (actions.thermal) {
-        this.thermal = !this.thermal;
-        this.targets.setThermal(this.thermal);
-        this.osd.flash(this.thermal ? 'KAMERA TERMOWIZYJNA: WŁ.' : 'KAMERA TERMOWIZYJNA: WYŁ.', 1.4);
+        this.visionMode =
+          this.visionMode === 'normal' ? 'thermal' : this.visionMode === 'thermal' ? 'nvg' : 'normal';
+        this.targets.setThermal(this.visionMode === 'thermal');
+        const lbl =
+          this.visionMode === 'thermal'
+            ? 'TERMOWIZJA (WHITE-HOT)'
+            : this.visionMode === 'nvg'
+              ? 'NOKTOWIZJA (NVG)'
+              : 'KAMERA DZIENNA';
+        this.osd.flash(lbl, 1.4);
       }
 
       if (actions.dropCam) {
@@ -670,7 +677,7 @@ export class Game {
     u.noise.value = noise;
     u.jam.value = inReplayView || this.view === 'chase' ? 0 : this.jam;
     u.chunky.value = !inReplayView && this.view === 'fpv' ? 1.0 : 0.0;
-    u.thermal.value = this.thermal && !inReplayView ? 1.0 : 0.0;
+    u.thermal.value = inReplayView ? 0.0 : this.visionMode === 'nvg' ? 2.0 : this.visionMode === 'thermal' ? 1.0 : 0.0;
 
     // słońce i cienie podążają za kamerą / celem
     const focus = this.replay ? this.replay.focus : d.pos;
@@ -707,7 +714,7 @@ export class Game {
       warhead: WARHEADS[this.settings.warhead].shortName,
       inCover: this.inCover,
       spotted: this.spotted,
-      thermal: this.thermal,
+      visionMode: this.visionMode,
       dropCam: this.dropCam && this.view === 'fpv' && !this.replay,
       fiberUsed: this.fiberUsed,
       fiberMax,

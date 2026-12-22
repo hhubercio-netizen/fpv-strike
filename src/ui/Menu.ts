@@ -256,7 +256,7 @@ export class Menu {
               <tr><td>D-pad ← / →</td><td>Zmiana drona / głowicy</td></tr>
               <tr><td>D-pad ↑</td><td>Znaczniki celów wł./wył.</td></tr>
               <tr><td>L2 / R3</td><td>Zrzut granatu (Bombowiec) / kamera w dół</td></tr>
-              <tr><td>L3</td><td>Termowizja wł./wył.</td></tr>
+              <tr><td>L3</td><td>Termowizja / Noktowizja</td></tr>
               <tr><td>Options</td><td>Menu</td></tr>
             </table>
           </div>
@@ -272,7 +272,7 @@ export class Menu {
               <tr><td>C</td><td>Kamera</td></tr>
               <tr><td>Q / E</td><td>Kąt kamery</td></tr>
               <tr><td>F / G / H</td><td>Dron / głowica / znaczniki celów</td></tr>
-              <tr><td>B / V / T</td><td>Zrzut granatu / kamera w dół / termowizja</td></tr>
+              <tr><td>B / V / T</td><td>Zrzut granatu / kamera w dół / termo i nokto</td></tr>
               <tr><td>Esc</td><td>Menu</td></tr>
             </table>
             <p class="hint">Na klawiaturze polecam tryb ANGLE.</p>
