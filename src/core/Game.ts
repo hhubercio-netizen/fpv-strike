@@ -76,6 +76,7 @@ export class Game {
   private thermal = false;
   private fiberUsed = 0;
   private bombsLeft = 0;
+  private droneHitsTaken = 0;
 
   private paused = true;
   private started = false;
@@ -273,6 +274,7 @@ export class Game {
     this.dropCam = false;
     this.fiberUsed = 0;
     this.bombsLeft = this.currentFrame().bombCount ?? 0;
+    this.droneHitsTaken = 0;
     this.chasePos.copy(p).add(new THREE.Vector3(0, 1, 2));
   }
 
@@ -455,13 +457,23 @@ export class Game {
       this.inCover = aiRes.inCover;
       this.spotted = aiRes.spotted;
       if (aiRes.droneShotDown && d.state === 'armed' && !this.replay) {
-        d.state = 'crashed';
-        d.vel.set(0, 0, 0);
-        d.motorOutput = 0;
-        this.dronesUsed++;
-        this.effects.explode(d.pos, 0.7);
-        this.audio.crash();
-        this.osd.flash('STRĄCONY PRZEZ OSTRZAŁ KM! - ✕ / SPACJA = nowy dron', 4);
+        this.droneHitsTaken++;
+        if (this.droneHitsTaken < 2) {
+          // Pierwsze trafienie to ostrzeżenie / draśnięcie (szarpnięcie drona, ale lecisz dalej!)
+          d.vel.x += (Math.random() - 0.5) * 4;
+          d.vel.z += (Math.random() - 0.5) * 4;
+          d.angVel.z += (Math.random() - 0.5) * 3.5;
+          this.audio.crash();
+          this.osd.flash('DRAŚNIĘTY Z KM! UNIKAJ OSTRZAŁU!', 2.2);
+        } else {
+          d.state = 'crashed';
+          d.vel.set(0, 0, 0);
+          d.motorOutput = 0;
+          this.dronesUsed++;
+          this.effects.explode(d.pos, 0.7);
+          this.audio.crash();
+          this.osd.flash('STRĄCONY PRZEZ OSTRZAŁ KM! - ✕ / SPACJA = nowy dron', 4);
+        }
       }
 
       if (actions.thermal) {

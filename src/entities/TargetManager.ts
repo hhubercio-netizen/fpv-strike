@@ -168,31 +168,35 @@ export class TargetManager {
         this.stepVehicleAI(v, dt, spdFactor, dronePos);
       }
 
-      // Ostrzał z KM / plot do uzbrojonego drona w promieniu < 190m TYLKO przy czystej linii wzroku
+      // Ostrzał z KM / plot do uzbrojonego drona w promieniu 18..155m TYLKO przy czystej linii wzroku
       if (droneArmed && v.def.hasMg && v.state !== 'destroyed' && v.state !== 'immobilized') {
         v.fireCooldown -= dt;
         const origin = v.getWorldCenter(_vpos);
         origin.y += 1.0;
         const dist = origin.distanceTo(dronePos);
-        if (dist < 190 && dist > 10) {
+        if (dist < 155 && dist > 18) {
           const visible = this.world.hasLineOfSight(origin, dronePos);
           if (visible) {
             spottedByEnemy = true;
             if (v.fireCooldown <= 0) {
-              tracers.spawn(origin, dronePos, 0.09);
+              tracers.spawn(origin, dronePos, 0.12);
               aaFired = true;
-              v.fireCooldown = 0.32 + Math.random() * 0.28;
-              const closeness = 1 - dist / 190;
-              const slowness = Math.max(0.15, 1 - droneSpeed / 36);
-              const hitProb = closeness * closeness * slowness * 0.14;
+              v.fireCooldown = 0.55 + Math.random() * 0.35;
+              const closeness = 1 - dist / 155;
+              // Szybki lot (> 80 km/h) mocno chroni przed trafieniem; groźne jest głównie wiszenie w miejscu
+              const slowness = Math.max(0.05, Math.pow(Math.max(0, 1 - droneSpeed / 26), 1.5));
+              const hitProb = closeness * closeness * slowness * 0.045;
               if (Math.random() < hitProb) {
                 droneShotDown = true;
               }
             }
           } else {
-            // Ukryty za budynkiem / drzewem / wzgórzem — reset celowania
-            v.fireCooldown = Math.max(v.fireCooldown, 0.45);
+            // Ukryty za budynkiem / drzewem / wzgórzem — strzelec traci cel (1.3s reakcji po wyjściu z osłony)
+            v.fireCooldown = Math.max(v.fireCooldown, 1.3);
           }
+        } else {
+          // Poza zasięgiem lub tuż nad celem — czas reakcji po wejściu w zasięg
+          v.fireCooldown = Math.max(v.fireCooldown, 1.2);
         }
       }
     }
@@ -205,7 +209,7 @@ export class TargetManager {
     if (droneArmed && !spottedByEnemy) {
       for (const v of this.vehicles) {
         if (v.def.hasMg && v.state !== 'destroyed' && v.state !== 'immobilized') {
-          if (v.getWorldCenter(_vpos).distanceTo(dronePos) < 190) {
+          if (v.getWorldCenter(_vpos).distanceTo(dronePos) < 155) {
             nearEnemyCount++;
             break;
           }
