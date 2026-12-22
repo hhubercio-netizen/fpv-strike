@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { MISSIONS, evaluateMission } from './MissionManager';
+import { MAPS, MAP_ORDER } from '../maps/maps';
 import { Wind } from '../world/Wind';
 import { Colliders, boxCollider } from '../world/Colliders';
-import { DRONE_FRAMES } from '../drone/frames';
+import { DRONE_FRAMES, FRAME_ORDER } from '../drone/frames';
 import { WARHEADS, buildDroneSpec } from '../combat/warheads';
 import { Drone, SPEC_5INCH, type CollisionHit, type Environment } from '../drone/Drone';
 import { cloneSettings, defaultSettings } from '../core/settings';
@@ -15,16 +16,24 @@ const flat: Environment = {
 };
 
 describe('missions', () => {
-  it('loads 4 valid missions from JSON', () => {
-    expect(MISSIONS.length).toBe(4);
+  it('loads 15 valid campaign/sandbox missions across all 6 maps', () => {
+    expect(MISSIONS.length).toBe(15);
+    const usedMaps = new Set<string>();
     for (const m of MISSIONS) {
       expect(m.id.length).toBeGreaterThan(0);
+      expect(MAPS[m.mapId]).toBeDefined();
+      expect(DRONE_FRAMES[m.recommendedFrame]).toBeDefined();
+      expect(WARHEADS[m.recommendedWarhead]).toBeDefined();
       expect(m.vehicles.length + m.enemyDrones.length).toBeGreaterThan(0);
+      usedMaps.add(m.mapId);
+    }
+    for (const mapId of MAP_ORDER) {
+      expect(usedMaps.has(mapId)).toBe(true);
     }
   });
 
   it('awards 3 stars on fast, efficient win', () => {
-    const convoy = MISSIONS[0];
+    const convoy = MISSIONS.find((m) => m.id === 'convoy_ambush')!;
     const res = evaluateMission({
       mission: convoy,
       objectivesDone: 5,
@@ -39,7 +48,7 @@ describe('missions', () => {
   });
 
   it('loses if convoy escapes, base is hit, or drones run out', () => {
-    const convoy = MISSIONS[0];
+    const convoy = MISSIONS.find((m) => m.id === 'convoy_ambush')!;
     expect(
       evaluateMission({
         mission: convoy,
@@ -102,6 +111,10 @@ describe('drone frames and cover', () => {
     const lightTandem = buildDroneSpec(DRONE_FRAMES.fpv5, WARHEADS.tandem);
     expect(inter.twr).toBeGreaterThan(5.5);
     expect(heavy.twr).toBeGreaterThan(lightTandem.twr);
+    expect(FRAME_ORDER).toContain('fiber');
+    expect(FRAME_ORDER).toContain('bomber');
+    expect(DRONE_FRAMES.fiber.fiberMaxMeters).toBeGreaterThan(500);
+    expect(DRONE_FRAMES.bomber.bombCount).toBe(4);
   });
 
   it('building collider blocks line-of-sight query along segment', () => {

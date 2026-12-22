@@ -19,6 +19,9 @@ export interface Actions {
   frame: boolean;
   warhead: boolean;
   markers: boolean;
+  dropBomb: boolean;
+  dropCam: boolean;
+  thermal: boolean;
 }
 
 /** Indeksy przycisków w standardowym mapowaniu (PS4/Xbox). */
@@ -32,6 +35,8 @@ export const BTN = {
   l2: 6,
   r2: 7,
   options: 9,
+  l3: 10,
+  r3: 11,
   dpadUp: 12,
   dpadLeft: 14,
   dpadRight: 15,
@@ -92,6 +97,9 @@ export class Input {
       frame: false,
       warhead: false,
       markers: false,
+      dropBomb: false,
+      dropCam: false,
+      thermal: false,
     };
     const s = this.settings;
 
@@ -123,6 +131,9 @@ export class Input {
       a.markers = edge(BTN.dpadUp);
       a.frame = edge(BTN.dpadLeft);
       a.warhead = edge(BTN.dpadRight);
+      a.dropBomb = edge(BTN.l2);
+      a.thermal = edge(BTN.l3);
+      a.dropCam = edge(BTN.r3);
       this.prevButtons = pressed;
     } else {
       this.gamepadName = '';
@@ -158,6 +169,9 @@ export class Input {
     a.frame ||= e.has('KeyF');
     a.warhead ||= e.has('KeyG');
     a.markers ||= e.has('KeyH');
+    a.dropBomb ||= e.has('KeyB');
+    a.dropCam ||= e.has('KeyV');
+    a.thermal ||= e.has('KeyT');
     e.clear();
     return a;
   }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { DroneSpec } from './Drone';
 
-export type DroneFrameId = 'fpv5' | 'fpv7' | 'fpv10' | 'interceptor';
+export type DroneFrameId = 'fpv5' | 'fpv7' | 'fpv10' | 'interceptor' | 'fiber' | 'bomber';
 
 export interface DroneFrameDef {
   id: DroneFrameId;
@@ -10,6 +10,10 @@ export interface DroneFrameDef {
   description: string;
   /** Maksymalny ciąg silników w Newtonach (bazowy przed przysiadem baterii). */
   maxThrustN: number;
+  /** Limit długości kabla światłowodowego (metry), 0 = brak kabla (radio). */
+  fiberMaxMeters?: number;
+  /** Liczba granatów do zrzutu (dla bombowca). */
+  bombCount?: number;
   spec: DroneSpec;
 }
 
@@ -98,6 +102,50 @@ export const DRONE_FRAMES: Record<DroneFrameId, DroneFrameDef> = {
       rateResponse: 30,
     },
   },
+  fiber: {
+    id: 'fiber',
+    name: '7" Światłowód',
+    shortName: 'FIBER',
+    description: 'Całkowicie odporny na WRE i zasłonięcie wzgórzem! Limit kabla: 950 m.',
+    maxThrustN: 82,
+    fiberMaxMeters: 950,
+    spec: {
+      name: '7" Światłowód',
+      mass: 1.25,
+      twr: 5.2,
+      cells: 6,
+      capacityMah: 3000,
+      maxCurrent: 140,
+      cellResistance: 0.0035,
+      drag: new THREE.Vector3(0.023, 0.06, 0.023),
+      linearDrag: 0.04,
+      radius: 0.17,
+      crashSpeed: 8,
+      rateResponse: 20,
+    },
+  },
+  bomber: {
+    id: 'bomber',
+    name: 'Bombowiec (Hexa)',
+    shortName: 'BOMBER',
+    description: 'Zrzuca 4 granaty z góry (klawisz B / L2). Przełącz kamerę zrzutu przez V.',
+    maxThrustN: 108,
+    bombCount: 4,
+    spec: {
+      name: 'Bombowiec (Hexa)',
+      mass: 1.7,
+      twr: 4.8,
+      cells: 6,
+      capacityMah: 5200,
+      maxCurrent: 150,
+      cellResistance: 0.003,
+      drag: new THREE.Vector3(0.028, 0.075, 0.028),
+      linearDrag: 0.055,
+      radius: 0.24,
+      crashSpeed: 7,
+      rateResponse: 15,
+    },
+  },
 };
 
-export const FRAME_ORDER: DroneFrameId[] = ['fpv5', 'fpv7', 'fpv10', 'interceptor'];
+export const FRAME_ORDER: DroneFrameId[] = ['fpv5', 'fpv7', 'fpv10', 'interceptor', 'fiber', 'bomber'];

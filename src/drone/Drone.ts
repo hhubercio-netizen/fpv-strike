@@ -86,6 +86,10 @@ export class Drone {
     private env: Environment,
   ) {}
 
+  setEnvironment(env: Environment): void {
+    this.env = env;
+  }
+
   reset(p: THREE.Vector3, yaw: number): void {
     this.pos.copy(p);
     this.vel.set(0, 0, 0);

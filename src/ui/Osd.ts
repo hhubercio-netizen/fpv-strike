@@ -27,6 +27,14 @@ export interface OsdData {
   warhead: string;
   inCover: boolean;
   spotted: boolean;
+  thermal: boolean;
+  dropCam: boolean;
+  fiberUsed: number;
+  fiberMax: number;
+  bombsLeft: number;
+  bombsMax: number;
+  gatesPassed: number;
+  gatesTotal: number;
   targetsDestroyed: number;
   targetsTotal: number;
   dronesLeft: number; // -1 = bez limitu
@@ -117,14 +125,27 @@ export class Osd {
     if (now - this.lastUpdate < 50) return;
     this.lastUpdate = now;
 
-    const effSignal = Math.max(0, d.signal * (1 - d.jam * 0.85));
-    const rssi = Math.round(effSignal * 99);
-    this.el.rssi.textContent = `RSSI ${String(rssi).padStart(2, '0')}  LQ ${effSignal > 0.08 ? 100 : Math.round(effSignal * 1000)}`;
-    this.el.rssi.classList.toggle('blink', effSignal < 0.25 || d.jam > 0.35);
-    this.el.targets.textContent = `CELE ${d.targetsDestroyed}/${d.targetsTotal}`;
-    this.el.warhead.textContent = `${d.frame} | ${d.warhead}`;
+    if (d.fiberMax > 0) {
+      this.el.rssi.textContent = `KABEL ${Math.round(d.fiberUsed)}/${d.fiberMax} M  WRE: ODPORNY`;
+      this.el.rssi.classList.toggle('blink', d.fiberUsed > d.fiberMax * 0.8);
+    } else {
+      const effSignal = Math.max(0, d.signal * (1 - d.jam * 0.85));
+      const rssi = Math.round(effSignal * 99);
+      this.el.rssi.textContent = `RSSI ${String(rssi).padStart(2, '0')}  LQ ${effSignal > 0.08 ? 100 : Math.round(effSignal * 1000)}`;
+      this.el.rssi.classList.toggle('blink', effSignal < 0.25 || d.jam > 0.35);
+    }
+
+    const gateTxt = d.gatesTotal > 0 ? ` | BRAMKI ${d.gatesPassed}/${d.gatesTotal}` : '';
+    this.el.targets.textContent = `CELE ${d.targetsDestroyed}/${d.targetsTotal}${gateTxt}`;
+
+    const bombTxt = d.bombsMax > 0 ? ` | GRANATY ${d.bombsLeft}/${d.bombsMax}` : '';
+    const thermoTxt = d.thermal ? ' | TERMO' : '';
+    this.el.warhead.textContent = `${d.frame} | ${d.warhead}${bombTxt}${thermoTxt}`;
     this.el.wind.textContent =
       d.windSpeed > 0.4 ? `WIATR ${arrowFor(d.windRelAngle)} ${d.windSpeed.toFixed(1)} M/S` : 'WIATR 0 M/S';
+
+    this.el.cross.textContent = d.dropCam ? '⊕' : '+';
+    this.el.cross.classList.toggle('drop-reticle', d.dropCam);
 
     this.el.bat.textContent = `${d.voltage.toFixed(1)}V  ${d.cellVoltage.toFixed(2)}V/C`;
     this.el.bat.classList.toggle('blink', d.cellVoltage < 3.4);
@@ -164,6 +185,7 @@ export class Osd {
     enemyDrones: EnemyDrone[],
     dronePos: THREE.Vector3,
     enabled: boolean,
+    nextGate: { pos: THREE.Vector3; index: number } | null = null,
   ): void {
     if (!enabled) {
       this.markersLayer.style.display = 'none';
@@ -226,6 +248,13 @@ export class Osd {
       p.y += 1.2;
       const dist = p.distanceTo(dronePos);
       place(key, p, `✦ ${d.name} ${Math.round(dist)}m`, 'air');
+    }
+
+    if (nextGate) {
+      const dist = nextGate.pos.distanceTo(dronePos);
+      place('next-gate', nextGate.pos, `◎ BRAMKA ${nextGate.index} (${Math.round(dist)}m)`, 'gate');
+    } else {
+      hide('next-gate');
     }
   }
 }

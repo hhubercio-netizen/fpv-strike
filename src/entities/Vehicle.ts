@@ -66,6 +66,7 @@ export class Vehicle {
 
   private paintMats: THREE.MeshStandardMaterial[] = [];
   private originalColors: number[] = [];
+  private thermal = false;
 
   private static armorTex: THREE.Texture | null = null;
 
@@ -383,6 +384,11 @@ export class Vehicle {
     return Math.sin(this.fleePhase);
   }
 
+  setThermal(on: boolean): void {
+    this.thermal = on;
+    this.updateVisualState();
+  }
+
   private updateVisualState(): void {
     const factor =
       this.state === 'destroyed'
@@ -393,7 +399,15 @@ export class Vehicle {
             ? 0.78
             : 1.0;
     for (let i = 0; i < this.paintMats.length; i++) {
-      this.paintMats[i].color.setHex(this.originalColors[i]).multiplyScalar(factor);
+      const m = this.paintMats[i];
+      m.color.setHex(this.originalColors[i]).multiplyScalar(factor);
+      if (this.thermal) {
+        m.emissive.setHex(0xffffff);
+        m.emissiveIntensity = this.state === 'destroyed' ? 1.8 : 1.45;
+      } else {
+        m.emissive.setHex(0x000000);
+        m.emissiveIntensity = 0;
+      }
     }
   }
 }

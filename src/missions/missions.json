@@ -1,9 +1,36 @@
 [
   {
+    "id": "flight_school",
+    "title": "0. Szkoła latania",
+    "mapId": "steppe",
+    "type": "school",
+    "description": "Samouczek: wystartuj, przeleć kolejno przez 6 żółtych bramek FPV, a na koniec zanurkuj i traf w ciężarówkę na końcu toru! Bez limitu dronów.",
+    "recommendedFrame": "fpv5",
+    "recommendedWarhead": "frag",
+    "droneStock": 0,
+    "timeLimit": 0,
+    "windSpeed": 1.0,
+    "windDirDeg": 45,
+    "gates": [
+      { "x": 18, "z": -35, "altitude": 14, "yaw": 0.4, "radius": 7.5 },
+      { "x": 45, "z": -75, "altitude": 22, "yaw": 0.4, "radius": 7.0 },
+      { "x": 85, "z": -105, "altitude": 26, "yaw": 0.8, "radius": 7.0 },
+      { "x": 125, "z": -120, "altitude": 18, "yaw": 0.6, "radius": 6.5 },
+      { "x": 155, "z": -155, "altitude": 15, "yaw": 0.5, "radius": 6.5 },
+      { "x": 185, "z": -190, "altitude": 12, "yaw": 0.5, "radius": 6.5 }
+    ],
+    "vehicles": [
+      { "kind": "truck", "anchor": "home_offset", "x": 215, "z": -225, "yaw": 0.6, "behavior": "static", "objective": true }
+    ],
+    "enemyDrones": []
+  },
+  {
     "id": "convoy_ambush",
     "title": "1. Zasadzka na konwój",
+    "mapId": "steppe",
     "type": "convoy",
-    "description": "Kolumna pojazdów jedzie wolno główną drogą w stronę wioski. Chowaj się za drzewami i budynkami przed ostrzałem BWP, zablokuj czoło kolumny i zniszcz cały konwój!",
+    "description": "Kolumna pojazdów jedzie wolno główną drogą. Chowaj się za drzewami i budynkami przed ostrzałem BWP, zablokuj czoło kolumny i zniszcz cały konwój!",
+    "recommendedFrame": "fpv7",
     "recommendedWarhead": "heat",
     "droneStock": 9,
     "timeLimit": 300,
@@ -22,12 +49,14 @@
   {
     "id": "ew_strike",
     "title": "2. Strefa WRE",
+    "mapId": "steppe",
     "type": "ew",
-    "description": "We wiosce działa stacja WRE zakłócająca obraz i sterowanie. Podleć nisko za domami i drzewami, zniszcz jammer (antenę lub generator), a potem rozbij BWP i czołg.",
+    "description": "We wiosce działa stacja WRE zakłócająca obraz i sterowanie. Podleć nisko za domami, zniszcz jammer (antenę lub generator), a potem BWP i czołg.",
+    "recommendedFrame": "fpv10",
     "recommendedWarhead": "tandem",
     "droneStock": 8,
     "timeLimit": 300,
-    "windSpeed": 6.0,
+    "windSpeed": 5.5,
     "windDirDeg": 130,
     "vehicles": [
       { "kind": "jammer", "anchor": "village_offset", "x": -15, "z": 10, "yaw": 0.4, "behavior": "static", "objective": true },
@@ -42,8 +71,10 @@
   {
     "id": "air_intercept",
     "title": "3. Przechwycenie",
+    "mapId": "steppe",
     "type": "intercept",
-    "description": "Na niebie pojawiły się drony zwiadowcze, ciężki bombowiec, wrogi FPV oraz drony-amunicja lecące na bazę. Wybierz drona Przechwytującego + FRAG i oczyść niebo!",
+    "description": "Na niebie pojawiły się drony zwiadowcze, ciężki bombowiec, wrogi FPV i dron-amunicja lecące na bazę. Wybierz Przechwytującego + FRAG i oczyść niebo!",
+    "recommendedFrame": "interceptor",
     "recommendedWarhead": "frag",
     "droneStock": 10,
     "timeLimit": 260,
@@ -59,10 +90,222 @@
     ]
   },
   {
+    "id": "forest_trenches",
+    "title": "4. Leśne okopy",
+    "mapId": "forest",
+    "type": "hunt",
+    "description": "W gęstym lesie między okopami ukryto czołg, BWP i ciężarówki. Wykorzystaj gęste drzewa jako osłonę przed ostrzałem KM!",
+    "recommendedFrame": "fpv7",
+    "recommendedWarhead": "heat",
+    "droneStock": 8,
+    "timeLimit": 320,
+    "windSpeed": 3.5,
+    "windDirDeg": 90,
+    "vehicles": [
+      { "kind": "tank", "anchor": "village_offset", "x": -65, "z": 28, "yaw": 2.4, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "village_offset", "x": 15, "z": -26, "yaw": -0.6, "behavior": "static", "objective": true },
+      { "kind": "truck", "anchor": "village_offset", "x": 70, "z": 22, "yaw": 1.2, "behavior": "static", "objective": true },
+      { "kind": "moto", "anchor": "road", "x": 60, "behavior": "flee", "roadDir": 1, "objective": true }
+    ],
+    "enemyDrones": [
+      { "kind": "recon", "anchor": "village_offset", "x": 0, "z": 0, "altitude": 48, "objective": false }
+    ]
+  },
+  {
+    "id": "forest_bomber",
+    "title": "5. Zrzut nad lasem",
+    "mapId": "forest",
+    "type": "bomber",
+    "description": "Leć Bombowcem (Hexa) nad linię okopów! Przełącz kamerę zrzutu w dół (klawisz V) i zrzuć 4 granaty (B / L2) na zaparkowane cele bez niszczenia własnego drona!",
+    "recommendedFrame": "bomber",
+    "recommendedWarhead": "thermo",
+    "droneStock": 5,
+    "timeLimit": 320,
+    "windSpeed": 3.0,
+    "windDirDeg": 15,
+    "vehicles": [
+      { "kind": "car", "anchor": "home_offset", "x": 75, "z": -135, "yaw": 0.5, "behavior": "static", "objective": true },
+      { "kind": "truck", "anchor": "home_offset", "x": 125, "z": -165, "yaw": 1.4, "behavior": "static", "objective": true },
+      { "kind": "truck", "anchor": "home_offset", "x": 165, "z": -190, "yaw": 0.2, "behavior": "static", "objective": true },
+      { "kind": "moto", "anchor": "home_offset", "x": 100, "z": -115, "yaw": -0.7, "behavior": "static", "objective": true }
+    ],
+    "enemyDrones": []
+  },
+  {
+    "id": "city_hunt",
+    "title": "6. Polowanie w ruinach",
+    "mapId": "city",
+    "type": "hunt",
+    "description": "Miasto pełne wielopiętrowych bloków. Chowaj się między budynkami, omijaj ostrzał KM i wyeliminuj grupę pancerną na ulicach!",
+    "recommendedFrame": "fpv7",
+    "recommendedWarhead": "tandem",
+    "droneStock": 9,
+    "timeLimit": 320,
+    "windSpeed": 5.0,
+    "windDirDeg": 300,
+    "vehicles": [
+      { "kind": "tank", "anchor": "village_offset", "x": -40, "z": 5, "yaw": 1.5, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "village_offset", "x": 35, "z": -12, "yaw": -1.5, "behavior": "static", "objective": true },
+      { "kind": "car", "anchor": "road", "x": 140, "behavior": "patrol", "roadDir": 1, "objective": true },
+      { "kind": "car", "anchor": "road", "x": 220, "behavior": "flee", "roadDir": -1, "objective": true }
+    ],
+    "enemyDrones": [
+      { "kind": "fpv_hunter", "anchor": "village_offset", "x": 0, "z": 10, "altitude": 45, "objective": false }
+    ]
+  },
+  {
+    "id": "city_fiber",
+    "title": "7. Światłowód w mieście",
+    "mapId": "city",
+    "type": "fiber",
+    "description": "Dwie stacje WRE całkowicie zagłuszają radio w mieście! Wybierz drona 7\" Światłowód (zero zakłóceń WRE, ale limit 950 m kabla!) i rozbij oba jammery oraz czołg.",
+    "recommendedFrame": "fiber",
+    "recommendedWarhead": "heat",
+    "droneStock": 8,
+    "timeLimit": 320,
+    "windSpeed": 4.5,
+    "windDirDeg": 170,
+    "vehicles": [
+      { "kind": "jammer", "anchor": "village_offset", "x": -75, "z": -20, "yaw": 0.3, "behavior": "static", "objective": true },
+      { "kind": "jammer", "anchor": "village_offset", "x": 55, "z": 25, "yaw": -1.1, "behavior": "static", "objective": true },
+      { "kind": "tank", "anchor": "village_offset", "x": 0, "z": -8, "yaw": 2.1, "behavior": "static", "objective": true }
+    ],
+    "enemyDrones": []
+  },
+  {
+    "id": "industrial_raid",
+    "title": "8. Nalot na port",
+    "mapId": "industrial",
+    "type": "ew",
+    "description": "Strefa przemysłowa pełna kontenerów i wielkich hal. Zniszcz stację WRE, ciężarówki z amunicją oraz BWP patrolujący plac portowy.",
+    "recommendedFrame": "fiber",
+    "recommendedWarhead": "heat",
+    "droneStock": 9,
+    "timeLimit": 320,
+    "windSpeed": 6.0,
+    "windDirDeg": 240,
+    "vehicles": [
+      { "kind": "jammer", "anchor": "village_offset", "x": -50, "z": 5, "yaw": 0.8, "behavior": "static", "objective": true },
+      { "kind": "truck", "anchor": "village_offset", "x": 10, "z": -12, "yaw": 0.0, "behavior": "static", "objective": true },
+      { "kind": "truck", "anchor": "village_offset", "x": 28, "z": -12, "yaw": 0.0, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "road", "x": 190, "behavior": "patrol", "roadDir": 1, "objective": true }
+    ],
+    "enemyDrones": [
+      { "kind": "recon", "anchor": "village_offset", "x": 20, "z": 0, "altitude": 52, "objective": false }
+    ]
+  },
+  {
+    "id": "industrial_bomber",
+    "title": "9. Bombardowanie magazynów",
+    "mapId": "industrial",
+    "type": "bomber",
+    "description": "Przy halach portowych stoją pojazdy zaopatrzenia. Użyj Bombowca (Hexa) i kamery zrzutu (V + B/L2), aby zniszczyć skład granatami z powietrza!",
+    "recommendedFrame": "bomber",
+    "recommendedWarhead": "thermo",
+    "droneStock": 6,
+    "timeLimit": 320,
+    "windSpeed": 5.0,
+    "windDirDeg": 110,
+    "vehicles": [
+      { "kind": "truck", "anchor": "home_offset", "x": 110, "z": -150, "yaw": 1.5, "behavior": "static", "objective": true },
+      { "kind": "truck", "anchor": "home_offset", "x": 135, "z": -165, "yaw": 1.5, "behavior": "static", "objective": true },
+      { "kind": "car", "anchor": "home_offset", "x": 155, "z": -145, "yaw": 0.3, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "home_offset", "x": 180, "z": -175, "yaw": -0.8, "behavior": "static", "objective": true }
+    ],
+    "enemyDrones": []
+  },
+  {
+    "id": "winter_convoy",
+    "title": "10. Zimowy konwój",
+    "mapId": "winter",
+    "type": "convoy",
+    "description": "Śnieg, gęsta mgła i porywisty boczny wiatr (8 m/s)! Zatrzymaj kolumnę pancerną jadącą drogą w stronę zamarzniętej rzeki.",
+    "recommendedFrame": "fpv10",
+    "recommendedWarhead": "tandem",
+    "droneStock": 10,
+    "timeLimit": 320,
+    "windSpeed": 8.0,
+    "windDirDeg": 85,
+    "escapeX": 680,
+    "vehicles": [
+      { "kind": "tank", "anchor": "road", "x": -180, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "ifv", "anchor": "road", "x": -220, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "truck", "anchor": "road", "x": -260, "behavior": "convoy", "roadDir": 1, "objective": true },
+      { "kind": "tank", "anchor": "road", "x": -300, "behavior": "convoy", "roadDir": 1, "objective": true }
+    ],
+    "enemyDrones": []
+  },
+  {
+    "id": "winter_intercept",
+    "title": "11. Zimowe przechwycenie",
+    "mapId": "winter",
+    "type": "intercept",
+    "description": "Zimowy nalot wrogich dronów we mgle! Zestrzel 2 drony-amunicja, wrogiego FPV i skrzydło zwiadowcze zanim dotrą do bazy!",
+    "recommendedFrame": "interceptor",
+    "recommendedWarhead": "frag",
+    "droneStock": 10,
+    "timeLimit": 260,
+    "windSpeed": 7.5,
+    "windDirDeg": 320,
+    "vehicles": [],
+    "enemyDrones": [
+      { "kind": "fpv_hunter", "anchor": "home_offset", "x": 320, "z": -380, "altitude": 42, "objective": true },
+      { "kind": "loiter", "anchor": "home_offset", "x": 490, "z": -460, "altitude": 52, "objective": true },
+      { "kind": "loiter", "anchor": "home_offset", "x": 620, "z": -320, "altitude": 48, "objective": true },
+      { "kind": "fixed_wing", "anchor": "home_offset", "x": 220, "z": -280, "altitude": 80, "objective": true }
+    ]
+  },
+  {
+    "id": "night_thermal",
+    "title": "12. Nocne łowy (Termowizja)",
+    "mapId": "night",
+    "type": "hunt",
+    "description": "Nocny nalot z kamerą termowizyjną (White-Hot, przełączana też klawiszem T)! Rozgrzane silniki czołgu, BWP i jammera świecą jak latarnie.",
+    "recommendedFrame": "fiber",
+    "recommendedWarhead": "tandem",
+    "droneStock": 9,
+    "timeLimit": 320,
+    "windSpeed": 4.0,
+    "windDirDeg": 195,
+    "thermal": true,
+    "vehicles": [
+      { "kind": "jammer", "anchor": "village_offset", "x": -25, "z": 12, "yaw": 0.6, "behavior": "static", "objective": true },
+      { "kind": "tank", "anchor": "village_offset", "x": 30, "z": -18, "yaw": 2.3, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "road", "x": 80, "behavior": "patrol", "roadDir": 1, "objective": true },
+      { "kind": "truck", "anchor": "village_offset", "x": 140, "z": 95, "yaw": 1.1, "behavior": "static", "objective": true }
+    ],
+    "enemyDrones": [
+      { "kind": "heavy_octo", "anchor": "village_offset", "x": -10, "z": -15, "altitude": 44, "objective": true }
+    ]
+  },
+  {
+    "id": "night_bomber",
+    "title": "13. Nocny nalot bombowy",
+    "mapId": "night",
+    "type": "bomber",
+    "description": "Cichy nocny nalot Bombowcem (Hexa) z termowizją! Przełącz kamerę w dół (V) i zrzuć granaty (B / L2) na rozgrzane ciężarówki i BWP.",
+    "recommendedFrame": "bomber",
+    "recommendedWarhead": "thermo",
+    "droneStock": 6,
+    "timeLimit": 320,
+    "windSpeed": 3.5,
+    "windDirDeg": 250,
+    "thermal": true,
+    "vehicles": [
+      { "kind": "truck", "anchor": "home_offset", "x": 95, "z": -145, "yaw": 0.8, "behavior": "static", "objective": true },
+      { "kind": "car", "anchor": "home_offset", "x": 135, "z": -160, "yaw": -0.4, "behavior": "static", "objective": true },
+      { "kind": "ifv", "anchor": "home_offset", "x": 175, "z": -185, "yaw": 1.7, "behavior": "static", "objective": true },
+      { "kind": "truck", "anchor": "home_offset", "x": 150, "z": -220, "yaw": 0.1, "behavior": "static", "objective": true }
+    ],
+    "enemyDrones": []
+  },
+  {
     "id": "free_hunt",
-    "title": "Wolne polowanie",
+    "title": "Wolne polowanie (Sandbox)",
+    "mapId": "steppe",
     "type": "free_hunt",
-    "description": "Swobodny lot bez limitu dronów. Strzelnica przed startem, patrole na drodze, stacja WRE we wiosce i 5 typów wrogich dronów na niebie.",
+    "description": "Wybierz dowolną z 6 map, dowolnego drona (w tym Światłowód i Bombowiec) oraz głowicę i poluj bez limitu dronów!",
+    "recommendedFrame": "fpv7",
     "recommendedWarhead": "heat",
     "droneStock": 0,
     "timeLimit": 0,

@@ -1,12 +1,13 @@
-import type { WarheadId } from '../core/settings';
+import type { DroneFrameId, WarheadId } from '../core/settings';
+import type { MapId } from '../maps/maps';
 import type { VehicleBehavior, VehicleKind } from '../entities/VehicleDefs';
 import type { EnemyDroneKind } from '../entities/EnemyDrone';
+import type { GateDef } from './FlightGates';
 
-export type MissionType = 'convoy' | 'ew' | 'intercept' | 'free_hunt';
+export type MissionType = 'school' | 'convoy' | 'ew' | 'intercept' | 'hunt' | 'bomber' | 'fiber' | 'free_hunt';
 
 export interface VehicleSpawnDef {
   kind: VehicleKind;
-  /** Pozycja: 'home_offset' (względem startu), 'road' (wzdłuż głównej drogi od X), 'village_offset'. */
   anchor: 'home_offset' | 'road' | 'village_offset';
   x: number;
   z?: number;
@@ -28,8 +29,10 @@ export interface EnemyDroneSpawnDef {
 export interface MissionDef {
   id: string;
   title: string;
+  mapId: MapId;
   type: MissionType;
   description: string;
+  recommendedFrame: DroneFrameId;
   recommendedWarhead: WarheadId;
   /** Liczba dronów w zapasie (0 = bez limitu). */
   droneStock: number;
@@ -40,6 +43,10 @@ export interface MissionDef {
   windDirDeg: number;
   /** Granica X ucieczki dla konwoju (jeśli ustawiona). */
   escapeX?: number;
+  /** Czy kamera termowizyjna jest domyślnie włączona. */
+  thermal?: boolean;
+  /** Bramki do przelotu (Szkoła latania). */
+  gates?: GateDef[];
   vehicles: VehicleSpawnDef[];
   enemyDrones: EnemyDroneSpawnDef[];
 }

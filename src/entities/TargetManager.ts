@@ -26,6 +26,15 @@ export class TargetManager {
 
   constructor(private world: World) {}
 
+  setWorld(world: World): void {
+    this.world = world;
+  }
+
+  setThermal(on: boolean): void {
+    for (const v of this.vehicles) v.setThermal(on);
+    for (const d of this.enemyDrones) d.setThermal(on);
+  }
+
   clear(): void {
     for (const v of this.vehicles) this.group.remove(v.group);
     for (const d of this.enemyDrones) this.group.remove(d.group);

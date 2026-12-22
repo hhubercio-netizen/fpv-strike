@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, hash2, mulberry32, smoothstep } from './noise';
 import { Colliders, boxCollider } from './Colliders';
 import type { CollisionHit, Environment } from '../drone/Drone';
+import { MAPS, type MapDef, type MapId } from '../maps/maps';
 
 export const WORLD_SIZE = 2048;
 export const HALF = WORLD_SIZE / 2;
@@ -18,9 +19,6 @@ export function roadX(z: number): number {
   return 250 + 30 * Math.sin(z / 170 + 0.5);
 }
 
-const FIELD_COLORS = [0x5d7f3b, 0xb9a65c, 0x7b6147, 0x7f9b4b, 0x9c915f, 0x6a8a3f, 0xa38a55];
-const GRASS = 0x6f8f44;
-const DIRT = 0x7a6a52;
 const WALLS = [0xe8e2d0, 0xd9cfb2, 0xbfc8cc, 0xe0d6a8, 0xc9b79c, 0xa7b8a0];
 const ROOFS = [0x8b3a2b, 0x5a4a42, 0x6b7378, 0x3f5a3f, 0x9a5b3a];
 
@@ -37,6 +35,7 @@ const _c = new THREE.Color();
 
 export class World implements Environment {
   readonly group = new THREE.Group();
+  readonly map: MapDef;
   readonly heights = new Float32Array((SEG + 1) * (SEG + 1));
   readonly colliders = new Colliders(16);
   readonly village = new THREE.Vector2();
@@ -45,7 +44,8 @@ export class World implements Environment {
   /** Pozycja anteny naziemnej (do liczenia sygnału). */
   readonly antenna = new THREE.Vector3();
 
-  constructor() {
+  constructor(mapId: MapId = 'steppe') {
+    this.map = MAPS[mapId] ?? MAPS.steppe;
     const vz = roadZ(250);
     this.village.set(roadX(vz), vz);
 
@@ -59,6 +59,7 @@ export class World implements Environment {
     this.antenna.set(this.home.x - 3, this.home.y + 3, this.home.z + 2);
 
     this.buildTerrain();
+    if (this.map.frozenRiver) this.buildFrozenRiver();
     this.buildRoads();
     this.buildBuildings();
     this.buildTrees();
@@ -73,12 +74,51 @@ export class World implements Environment {
   }
 
   private rawHeight(x: number, z: number): number {
-    const large = (fbm(x / 700 + 3.1, z / 700 - 1.7, 2) - 0.5) * 70;
-    let detail = (fbm(x / 160 + 11, z / 160 + 5, 3) - 0.5) * 14 + (fbm(x / 45, z / 45, 2) - 0.5) * 2.5;
+    const s = this.map.seed * 0.013;
+    const hs = this.map.hillScale;
+    const large = (fbm(x / 700 + 3.1 + s, z / 700 - 1.7 + s, 2) - 0.5) * 70 * hs;
+    let detail =
+      ((fbm(x / 160 + 11 + s, z / 160 + 5, 3) - 0.5) * 14 + (fbm(x / 45 + s, z / 45, 2) - 0.5) * 2.5) * hs;
     detail *= smoothstep(5, 28, this.distToRoad(x, z));
     detail *= 0.25 + 0.75 * smoothstep(150, 420, Math.hypot(x - this.village.x, z - this.village.y));
     detail *= 0.3 + 0.7 * smoothstep(8, 40, Math.hypot(x - this.home.x, z - this.home.z));
-    return large + detail;
+    let h = large + detail;
+    if (this.map.frozenRiver) {
+      // Zamarznięta rzeka płynąca łukiem wzdłuż Z
+      const riverX = 75 + 70 * Math.sin(z / 260);
+      const rd = Math.abs(x - riverX);
+      if (rd < 42) {
+        const dip = smoothstep(42, 16, rd);
+        h = h * (1 - dip) - 3.5 * dip;
+      }
+    }
+    return h;
+  }
+
+  private buildFrozenRiver(): void {
+    const pts: THREE.Vector2[] = [];
+    for (let z = -HALF; z <= HALF; z += 12) {
+      pts.push(new THREE.Vector2(75 + 70 * Math.sin(z / 260), z));
+    }
+    const pos: number[] = [];
+    const idx: number[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      pos.push(p.x - 28, -2.9, p.y, p.x + 28, -2.9, p.y);
+      if (i > 0) {
+        const b = (i - 1) * 2;
+        const c = i * 2;
+        idx.push(b, b + 1, c, b + 1, c + 1, c);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: 0xaed2ea, roughness: 0.22, metalness: 0.15 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
   }
 
   heightAt(x: number, z: number): number {
@@ -144,18 +184,20 @@ export class World implements Environment {
   }
 
   private colorAt(x: number, z: number, out: THREE.Color): THREE.Color {
+    const m = this.map;
     const cx = Math.floor(x / FX);
     const cz = Math.floor(z / FZ);
-    out.setHex(FIELD_COLORS[Math.floor(hash2(cx, cz) * FIELD_COLORS.length)]);
+    const fc = m.fieldColors;
+    out.setHex(fc[Math.floor(hash2(cx + m.seed, cz) * fc.length)]);
     const mx = ((x % FX) + FX) % FX;
     const mz = ((z % FZ) + FZ) % FZ;
     const edge = Math.min(mx, FX - mx, mz, FZ - mz);
-    if (edge < 5) out.setHex(GRASS);
+    if (edge < 5) out.setHex(m.grassColor);
     const dv = Math.hypot(x - this.village.x, z - this.village.y);
-    if (dv < 340) out.lerp(_c.setHex(GRASS), smoothstep(340, 300, dv));
+    if (dv < 340) out.lerp(_c.setHex(m.grassColor), smoothstep(340, 300, dv));
     const rd = this.distToRoad(x, z);
-    if (rd < 9) out.lerp(_c.setHex(DIRT), smoothstep(9, 5, rd));
-    const n = 0.82 + 0.36 * fbm(x / 22, z / 22, 2);
+    if (rd < 9) out.lerp(_c.setHex(m.dirtColor), smoothstep(9, 5, rd));
+    const n = 0.84 + 0.32 * fbm(x / 22, z / 22, 2);
     return out.multiplyScalar(n);
   }
 
@@ -366,14 +408,15 @@ export class World implements Environment {
   private buildRoads(): void {
     const main: THREE.Vector2[] = [];
     for (let x = -HALF; x <= HALF; x += 4) main.push(new THREE.Vector2(x, roadZ(x)));
-    this.ribbon(main, 7.4, 0x3b3b3d, this.asphaltTexture());
+    const useAsphalt = this.map.layout !== 'trenches' && !this.map.snow;
+    this.ribbon(main, 7.4, this.map.roadColor, useAsphalt ? this.asphaltTexture() : undefined);
     const cross: THREE.Vector2[] = [];
     for (let z = -HALF; z <= HALF; z += 4) cross.push(new THREE.Vector2(roadX(z), z));
-    this.ribbon(cross, 6, 0x8a7d6a);
+    this.ribbon(cross, 6, this.map.dirtColor);
     const track: THREE.Vector2[] = [];
     const endZ = roadZ(this.home.x);
     for (let z = this.home.z + 6; z >= endZ; z -= 4) track.push(new THREE.Vector2(this.home.x + 4, z));
-    this.ribbon(track, 3.5, 0x6d5a45);
+    this.ribbon(track, 3.5, this.map.dirtColor);
   }
 
   // ------------------------------------------------------------------ budynki
@@ -439,67 +482,148 @@ export class World implements Environment {
   }
 
   private buildBuildings(): void {
-    const rnd = mulberry32(42);
+    const rnd = mulberry32(this.map.seed);
     const wallParts: THREE.BufferGeometry[] = [];
     const roofParts: THREE.BufferGeometry[] = [];
     const V = this.village;
     const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
+    const snowRoof = this.map.snow;
+    const nightDim = this.map.night;
+    const layout = this.map.layout;
 
-    const house = (x: number, z: number, rot: number) => {
-      const w = 7 + rnd() * 3;
-      const d = 6 + rnd() * 2;
-      const h = 2.8 + rnd() * 0.6;
-      this.addBuilding(wallParts, roofParts, x, z, rot, w, d, h, 2 + rnd() * 1.2, pick(WALLS), pick(ROOFS));
-      if (rnd() < 0.5) {
-        const back = 9 + rnd() * 4;
-        const bx = x + Math.sin(rot) * back * (rnd() < 0.5 ? 1 : -1);
-        const bz = z + Math.cos(rot) * back;
-        if (this.distToRoad(bx, bz) > 8)
-          this.addBuilding(wallParts, roofParts, bx, bz, rot, 4, 3.5, 2.3, 0.8, 0x8a7560, 0x5a5a5a);
-      }
-    };
-
-    for (let t = -300; t <= 300; t += 18 + rnd() * 6) {
-      if (Math.abs(t) < 16) continue;
-      const x = V.x + t;
-      const zr = roadZ(x);
-      const a = Math.atan2(roadZ(x + 1) - roadZ(x - 1), 2);
-      for (const side of [-1, 1]) {
-        if (rnd() < 0.75) {
-          const off = 14 + rnd() * 5;
-          const hx = x - Math.sin(a) * off * side;
-          const hz = zr + Math.cos(a) * off * side;
-          if (this.distToRoad(hx, hz) > 9) house(hx, hz, -a);
+    if (layout === 'city') {
+      // Zrujnowane miasto: wielopiętrowe bloki z wielkiej płyty i ruiny wokół skrzyżowania
+      const blockWalls = [0x9a9c98, 0x888680, 0xa89f90, 0x7e8488, 0x928a82];
+      for (let gx = -240; gx <= 240; gx += 46) {
+        for (let gz = -220; gz <= 220; gz += 44) {
+          const x = V.x + gx + (rnd() - 0.5) * 10;
+          const z = V.y + gz + (rnd() - 0.5) * 10;
+          if (this.distToRoad(x, z) < 16) continue;
+          if (rnd() < 0.25) continue;
+          const w = 14 + rnd() * 14;
+          const d = 10 + rnd() * 8;
+          const floors = 2 + Math.floor(rnd() * 5);
+          const h = floors * 3.4;
+          this.addBuilding(wallParts, roofParts, x, z, rnd() < 0.5 ? 0 : Math.PI / 2, w, d, h, 0.3, pick(blockWalls), 0x4a4c4e);
         }
       }
-      const z = V.y + t;
-      const xr = roadX(z);
-      const b = Math.atan2(1, (roadX(z + 1) - roadX(z - 1)) / 2);
-      for (const side of [-1, 1]) {
-        if (rnd() < 0.75) {
-          const off = 14 + rnd() * 5;
-          const hx = xr + Math.sin(b) * off * side;
-          const hz = z + Math.cos(b) * off * side;
-          if (this.distToRoad(hx, hz) > 9) house(hx, hz, -b);
+      // Dodatkowe bloki bliżej startu jako osłona taktyczna
+      for (let k = 0; k < 10; k++) {
+        const x = this.home.x + 70 + k * 28;
+        const z = roadZ(x) + (k % 2 === 0 ? 18 : -18);
+        this.addBuilding(wallParts, roofParts, x, z, 0, 14, 10, 9 + rnd() * 8, 0.3, pick(blockWalls), 0x484a4c);
+      }
+    } else if (layout === 'industrial') {
+      // Strefa przemysłowa / port: wielkie hale, kontenery, silosy i suwnice
+      const containerColors = [0x9e3b33, 0x2f5a8a, 0x4f753a, 0xc28a2e, 0x6b7075];
+      for (let i = 0; i < 6; i++) {
+        const hx = V.x - 160 + i * 62;
+        const hz = V.y + (i % 2 === 0 ? 45 : -48);
+        this.addBuilding(wallParts, roofParts, hx, hz, 0, 44, 18, 9 + rnd() * 4, 2.2, 0x8e9498, 0x565c62);
+      }
+      // Stosy kontenerów morskich
+      for (let c = 0; c < 48; c++) {
+        const cx = V.x - 220 + rnd() * 440;
+        const cz = V.y - 160 + rnd() * 320;
+        if (this.distToRoad(cx, cz) < 12) continue;
+        const stacks = 1 + Math.floor(rnd() * 3);
+        const rot = rnd() < 0.5 ? 0 : Math.PI / 2;
+        this.addBuilding(wallParts, roofParts, cx, cz, rot, 12, 2.6, stacks * 2.6, 0, pick(containerColors), 0x444444);
+      }
+      // Wysokie kominy / silosy
+      for (let k = 0; k < 5; k++) {
+        const sx = V.x + 120 + k * 14;
+        const sz = V.y - 90;
+        const gy = this.heightAt(sx, sz);
+        roofParts.push(this.colorize(new THREE.CylinderGeometry(3.8, 3.8, 22, 12).translate(sx, gy + 11, sz), 0xb8bab6));
+        this.colliders.add({ kind: 'cyl', x: sx, z: sz, r: 3.8, y0: gy - 1, y1: gy + 22 });
+      }
+    } else if (layout === 'trenches') {
+      // Las i okopy: drewniano-ziemne bunkry, ziemianki i umocnienia z worków z piaskiem
+      for (let t = -220; t <= 220; t += 26) {
+        const x = V.x + t;
+        const z = roadZ(x) + (t % 52 === 0 ? 22 : -22);
+        this.addBuilding(wallParts, roofParts, x, z, (rnd() - 0.5) * 0.6, 8, 4.5, 1.8, 0.5, 0x5c4a38, 0x3f4a32);
+      }
+      // Kilka drewnianych chat leśniczówki
+      for (let i = 0; i < 10; i++) {
+        const x = V.x + (rnd() - 0.5) * 260;
+        const z = V.y + (rnd() - 0.5) * 260;
+        if (this.distToRoad(x, z) < 12) continue;
+        this.addBuilding(wallParts, roofParts, x, z, rnd() * 3.14, 7.5, 6, 2.8, 2.2, 0x6b523b, 0x48382c);
+      }
+    } else {
+      // Klasyczna wioska (step, zima, noc)
+      const house = (x: number, z: number, rot: number) => {
+        const w = 7 + rnd() * 3;
+        const d = 6 + rnd() * 2;
+        const h = 2.8 + rnd() * 0.6;
+        const wallCol = nightDim ? 0x3b4248 : pick(WALLS);
+        const roofCol = snowRoof ? 0xe8eff5 : nightDim ? 0x262c32 : pick(ROOFS);
+        this.addBuilding(wallParts, roofParts, x, z, rot, w, d, h, 2 + rnd() * 1.2, wallCol, roofCol);
+        if (rnd() < 0.5) {
+          const back = 9 + rnd() * 4;
+          const bx = x + Math.sin(rot) * back * (rnd() < 0.5 ? 1 : -1);
+          const bz = z + Math.cos(rot) * back;
+          if (this.distToRoad(bx, bz) > 8)
+            this.addBuilding(wallParts, roofParts, bx, bz, rot, 4, 3.5, 2.3, 0.8, nightDim ? 0x2e3236 : 0x8a7560, roofCol);
+        }
+      };
+
+      for (let t = -300; t <= 300; t += 18 + rnd() * 6) {
+        if (Math.abs(t) < 16) continue;
+        const x = V.x + t;
+        const zr = roadZ(x);
+        const a = Math.atan2(roadZ(x + 1) - roadZ(x - 1), 2);
+        for (const side of [-1, 1]) {
+          if (rnd() < 0.75) {
+            const off = 14 + rnd() * 5;
+            const hx = x - Math.sin(a) * off * side;
+            const hz = zr + Math.cos(a) * off * side;
+            if (this.distToRoad(hx, hz) > 9) house(hx, hz, -a);
+          }
+        }
+        const z = V.y + t;
+        const xr = roadX(z);
+        const b = Math.atan2(1, (roadX(z + 1) - roadX(z - 1)) / 2);
+        for (const side of [-1, 1]) {
+          if (rnd() < 0.75) {
+            const off = 14 + rnd() * 5;
+            const hx = xr + Math.sin(b) * off * side;
+            const hz = z + Math.cos(b) * off * side;
+            if (this.distToRoad(hx, hz) > 9) house(hx, hz, -b);
+          }
         }
       }
-    }
 
-    // ferma: stodoły i silosy
-    const fx = V.x + 190;
-    const fz = V.y + 130;
-    for (let k = 0; k < 3; k++) {
-      this.addBuilding(wallParts, roofParts, fx + k * 22, fz, Math.PI / 2, 42, 12, 6, 2.5, 0xb8b0a0, 0x6b7378);
-    }
-    for (let k = 0; k < 3; k++) {
-      const sx = fx - 25;
-      const sz = fz - 20 + k * 9;
-      const gy = this.heightAt(sx, sz);
-      const silo = new THREE.CylinderGeometry(3.2, 3.2, 16, 12).translate(sx, gy + 7.5, sz);
-      roofParts.push(this.colorize(silo, 0xc9c9c4));
-      const cap = new THREE.ConeGeometry(3.4, 2, 12).translate(sx, gy + 16.5, sz);
-      roofParts.push(this.colorize(cap, 0x8d8d8d));
-      this.colliders.add({ kind: 'cyl', x: sx, z: sz, r: 3.2, y0: gy - 1, y1: gy + 17.5 });
+      // ferma: stodoły i silosy
+      const fx = V.x + 190;
+      const fz = V.y + 130;
+      for (let k = 0; k < 3; k++) {
+        this.addBuilding(
+          wallParts,
+          roofParts,
+          fx + k * 22,
+          fz,
+          Math.PI / 2,
+          42,
+          12,
+          6,
+          2.5,
+          nightDim ? 0x353b40 : 0xb8b0a0,
+          snowRoof ? 0xe8eff5 : nightDim ? 0x24292e : 0x6b7378,
+        );
+      }
+      for (let k = 0; k < 3; k++) {
+        const sx = fx - 25;
+        const sz = fz - 20 + k * 9;
+        const gy = this.heightAt(sx, sz);
+        const silo = new THREE.CylinderGeometry(3.2, 3.2, 16, 12).translate(sx, gy + 7.5, sz);
+        roofParts.push(this.colorize(silo, nightDim ? 0x3d4348 : 0xc9c9c4));
+        const cap = new THREE.ConeGeometry(3.4, 2, 12).translate(sx, gy + 16.5, sz);
+        roofParts.push(this.colorize(cap, snowRoof ? 0xe8eff5 : 0x8d8d8d));
+        this.colliders.add({ kind: 'cyl', x: sx, z: sz, r: 3.2, y0: gy - 1, y1: gy + 17.5 });
+      }
     }
 
     const wallGeo = mergeGeometries(wallParts, false);
@@ -524,17 +648,29 @@ export class World implements Environment {
   // ------------------------------------------------------------------ drzewa
 
   private buildTrees(): void {
-    const rnd = mulberry32(1337);
+    const rnd = mulberry32(1337 + this.map.seed);
     const trees: Tree[] = [];
     const V = this.village;
     const hit: CollisionHit = { normal: new THREE.Vector3(), depth: 0 };
     const tmp = new THREE.Vector3();
+    const density = this.map.treeDensity;
+    const [hMin, hMax] = this.map.treeHueRange;
+    const [lMin, lMax] = this.map.treeLightRange;
 
-    const free = (x: number, z: number, roadClear = 9) =>
-      Math.abs(x) < HALF - 8 &&
-      Math.abs(z) < HALF - 8 &&
-      this.distToRoad(x, z) > roadClear &&
-      Math.hypot(x - this.home.x, z - this.home.z) > 10;
+    const free = (x: number, z: number, roadClear = 9) => {
+      if (
+        Math.abs(x) >= HALF - 8 ||
+        Math.abs(z) >= HALF - 8 ||
+        this.distToRoad(x, z) <= roadClear ||
+        Math.hypot(x - this.home.x, z - this.home.z) <= 10
+      )
+        return false;
+      if (this.map.frozenRiver) {
+        const riverX = 75 + 70 * Math.sin(z / 260);
+        if (Math.abs(x - riverX) < 36) return false;
+      }
+      return true;
+    };
 
     const mk = (x: number, z: number, kind: 'windbreak' | 'forest' | 'garden') => {
       const y = this.heightAt(x, z);
@@ -543,27 +679,31 @@ export class World implements Environment {
         h = 9 + rnd() * 5;
         r = 1.6 + rnd() * 0.8;
       } else if (kind === 'forest') {
-        h = 8 + rnd() * 6;
-        r = 2 + rnd() * 1.2;
+        h = 9 + rnd() * 7;
+        r = 2.0 + rnd() * 1.2;
       } else {
         h = 5 + rnd() * 4;
         r = 2 + rnd() * 1.2;
       }
-      const color = new THREE.Color().setHSL(0.22 + rnd() * 0.08, 0.45 + rnd() * 0.2, 0.22 + rnd() * 0.1);
+      const color = new THREE.Color().setHSL(
+        hMin + rnd() * (hMax - hMin),
+        this.map.snow ? 0.16 + rnd() * 0.15 : 0.42 + rnd() * 0.2,
+        lMin + rnd() * (lMax - lMin),
+      );
       trees.push({ x, z, y, h, r, color });
     };
 
     // pasy wiatrochronne wzdłuż granic pól
     for (let k = Math.floor(-HALF / FX); k * FX < HALF; k++) {
       for (let m = Math.floor(-HALF / FZ); m * FZ < HALF; m++) {
-        if (hash2(k * 7 + 1, m * 13 + 5) < 0.38) {
-          for (let z = m * FZ; z < (m + 1) * FZ; z += 4.5 + rnd() * 2) {
+        if (hash2(k * 7 + 1, m * 13 + 5) < 0.36 * density) {
+          for (let z = m * FZ; z < (m + 1) * FZ; z += (4.8 + rnd() * 2) / Math.max(0.5, density * 0.7)) {
             const x = k * FX + (rnd() - 0.5) * 2;
             if (free(x, z) && Math.hypot(x - V.x, z - V.y) > 330) mk(x, z, 'windbreak');
           }
         }
-        if (hash2(k * 11 + 3, m * 5 + 9) < 0.3) {
-          for (let x = k * FX; x < (k + 1) * FX; x += 4.5 + rnd() * 2) {
+        if (hash2(k * 11 + 3, m * 5 + 9) < 0.28 * density) {
+          for (let x = k * FX; x < (k + 1) * FX; x += (4.8 + rnd() * 2) / Math.max(0.5, density * 0.7)) {
             const z = m * FZ + (rnd() - 0.5) * 2;
             if (free(x, z) && Math.hypot(x - V.x, z - V.y) > 330) mk(x, z, 'windbreak');
           }
@@ -572,18 +712,21 @@ export class World implements Environment {
     }
 
     // pas drzew osłaniający pozycję operatora
-    for (let x = this.home.x - 90; x < this.home.x + 70; x += 4 + rnd() * 2) {
+    for (let x = this.home.x - 90; x < this.home.x + 70; x += 4.5 + rnd() * 2) {
       const z = this.home.z + 12 + (rnd() - 0.5) * 3;
       if (free(x, z, 6)) mk(x, z, 'windbreak');
     }
 
-    // lasy
-    for (let f = 0; f < 7; f++) {
+    // lasy (w mapie Las i okopy dużo gęstsze)
+    const forestClusters = Math.round(7 * density);
+    for (let f = 0; f < forestClusters; f++) {
       const cx = (rnd() - 0.5) * (WORLD_SIZE - 300);
       const cz = (rnd() - 0.5) * (WORLD_SIZE - 300);
-      const rad = 50 + rnd() * 70;
-      if (Math.hypot(cx - V.x, cz - V.y) < rad + 340 || Math.hypot(cx - this.home.x, cz - this.home.z) < rad + 60) continue;
-      const count = Math.floor((Math.PI * rad * rad) / 45);
+      const rad = 50 + rnd() * 75;
+      const vilClear = this.map.layout === 'trenches' ? 90 : 340;
+      if (Math.hypot(cx - V.x, cz - V.y) < rad + vilClear || Math.hypot(cx - this.home.x, cz - this.home.z) < rad + 55)
+        continue;
+      const count = Math.min(260, Math.floor((Math.PI * rad * rad) / 48));
       for (let i = 0; i < count; i++) {
         const ang = rnd() * Math.PI * 2;
         const rr = Math.sqrt(rnd()) * rad;
@@ -593,15 +736,16 @@ export class World implements Environment {
       }
     }
 
-    // drzewa w ogrodach wioski
-    for (let i = 0; i < 260; i++) {
+    // drzewa w ogrodach wioski / mieście
+    const gardenCount = Math.round(220 * Math.min(1.2, density));
+    for (let i = 0; i < gardenCount; i++) {
       const ang = rnd() * Math.PI * 2;
       const rr = Math.sqrt(rnd()) * 320;
       const x = V.x + Math.cos(ang) * rr;
       const z = V.y + Math.sin(ang) * rr;
       if (!free(x, z, 8)) continue;
       tmp.set(x, this.heightAt(x, z) + 1.5, z);
-      if (this.colliders.query(tmp, 4, hit)) continue;
+      if (this.colliders.query(tmp, 4.5, hit)) continue;
       mk(x, z, 'garden');
     }
 
@@ -630,7 +774,8 @@ export class World implements Environment {
         new THREE.Vector3(t.r * 0.72, t.h * 0.28, t.r * 0.72),
       );
       crowns.setMatrixAt(i * 2 + 1, m);
-      cTop.copy(t.color).multiplyScalar(1.16);
+      cTop.copy(t.color).multiplyScalar(this.map.snow ? 1.7 : 1.16);
+      if (this.map.snow) cTop.lerp(new THREE.Color(0xeef5fb), 0.72);
       crowns.setColorAt(i * 2 + 1, cTop);
       this.colliders.add({ kind: 'cyl', x: t.x, z: t.z, r: t.r * 0.82, y0: t.y - 1, y1: t.y + t.h });
     });

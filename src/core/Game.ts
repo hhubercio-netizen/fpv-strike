@@ -11,6 +11,7 @@ import { DroneModel } from '../drone/DroneModel';
 import { World, HALF } from '../world/World';
 import { Sky } from '../world/Sky';
 import { Wind } from '../world/Wind';
+import { MAPS, type MapId } from '../maps/maps';
 import { FpvShader } from '../fx/FpvShader';
 import { Effects } from '../fx/Effects';
 import { Tracers } from '../fx/Tracers';
@@ -19,6 +20,8 @@ import { Menu } from '../ui/Menu';
 import { MotorAudio } from '../audio/MotorAudio';
 import { TargetManager, type DetonationReport } from '../entities/TargetManager';
 import { WARHEADS, WARHEAD_ORDER, buildDroneSpec } from '../combat/warheads';
+import { BombSystem } from '../combat/BombSystem';
+import { FlightGates } from '../missions/FlightGates';
 import { MISSIONS, evaluateMission, saveMissionResult } from '../missions/MissionManager';
 import type { MissionDef } from '../missions/types';
 import type { Vehicle } from '../entities/Vehicle';
@@ -26,6 +29,7 @@ import type { Vehicle } from '../entities/Vehicle';
 const PHYSICS_DT = 1 / 240;
 const SUN_DIR = new THREE.Vector3(0.45, 0.8, 0.35).normalize();
 const _tmp = new THREE.Vector3();
+const _prevPos = new THREE.Vector3();
 
 interface ImpactReplay {
   timer: number;
@@ -43,12 +47,16 @@ export class Game {
   private composer: EffectComposer;
   private fpvPass: ShaderPass;
   private sun: THREE.DirectionalLight;
+  private hemi: THREE.HemisphereLight;
 
   private settings: Settings = loadSettings();
+  private currentMapId: MapId = 'steppe';
   private world: World;
   private sky: Sky;
   private wind = new Wind();
   private targets: TargetManager;
+  private bombs = new BombSystem();
+  private gates = new FlightGates();
   private effects = new Effects();
   private tracers = new Tracers();
   private drone: Drone;
@@ -64,6 +72,11 @@ export class Game {
   private missionEnded = false;
 
   private view: 'fpv' | 'chase' = 'fpv';
+  private dropCam = false;
+  private thermal = false;
+  private fiberUsed = 0;
+  private bombsLeft = 0;
+
   private paused = true;
   private started = false;
   private acc = 0;
@@ -91,11 +104,13 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
-    const skyCol = new THREE.Color(0xc5d6e4);
-    this.scene.background = skyCol;
-    this.scene.fog = new THREE.Fog(skyCol, 180, 1450);
-    this.scene.add(new THREE.HemisphereLight(0xd6e8ff, 0x5c6842, 1.15));
-    this.sun = new THREE.DirectionalLight(0xfff1d6, 2.35);
+    const m0 = MAPS.steppe;
+    this.scene.background = new THREE.Color(m0.fogColor);
+    this.scene.fog = new THREE.Fog(m0.fogColor, m0.fogNear, m0.fogFar);
+    this.hemi = new THREE.HemisphereLight(m0.hemiSky, m0.hemiGround, m0.hemiIntensity);
+    this.scene.add(this.hemi);
+
+    this.sun = new THREE.DirectionalLight(0xfff1d6, m0.sunIntensity);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
@@ -108,14 +123,16 @@ export class Game {
 
     this.camera = new THREE.PerspectiveCamera(this.settings.fov, window.innerWidth / window.innerHeight, 0.05, 3200);
 
-    this.sky = new Sky(SUN_DIR);
+    this.sky = new Sky(SUN_DIR, m0.sky);
     this.scene.add(this.sky.group);
 
-    this.world = new World();
+    this.world = new World('steppe');
     this.scene.add(this.world.group);
 
     this.targets = new TargetManager(this.world);
     this.scene.add(this.targets.group);
+    this.scene.add(this.bombs.group);
+    this.scene.add(this.gates.group);
     this.scene.add(this.effects.group);
     this.scene.add(this.tracers.group);
     this.scene.add(this.model.group);
@@ -131,40 +148,74 @@ export class Game {
     this.input = new Input(this.settings);
     this.osd = new Osd(container);
     this.menu = new Menu(container, this.settings, {
-      onStart: (m) => this.startMission(m),
+      onStart: (m, overrideMap) => this.startMission(m, overrideMap),
       onResume: () => this.resume(),
       onChange: (s) => this.applySettings(s),
     });
 
-    // Załaduj pierwszą misję w tle dla menu
-    this.setupMission(MISSIONS[0]);
+    this.setupMission(MISSIONS[1] ?? MISSIONS[0]);
 
     window.addEventListener('resize', () => this.resize());
     this.resize();
     requestAnimationFrame(this.loop);
   }
 
-  private setupMission(m: MissionDef): void {
+  private currentFrame() {
+    return DRONE_FRAMES[this.settings.frame] ?? DRONE_FRAMES.fpv7;
+  }
+
+  private currentSpec() {
+    const f = this.currentFrame();
+    const w = WARHEADS[this.settings.warhead] ?? WARHEADS.heat;
+    return buildDroneSpec(f, w);
+  }
+
+  private loadMap(mapId: MapId): void {
+    const def = MAPS[mapId] ?? MAPS.steppe;
+    if (mapId !== this.currentMapId) {
+      this.scene.remove(this.world.group);
+      this.world = new World(mapId);
+      this.scene.add(this.world.group);
+      this.drone.setEnvironment(this.world);
+      this.targets.setWorld(this.world);
+      this.currentMapId = mapId;
+    }
+    this.scene.background = new THREE.Color(def.fogColor);
+    this.scene.fog = new THREE.Fog(def.fogColor, def.fogNear, def.fogFar);
+    this.hemi.color.setHex(def.hemiSky);
+    this.hemi.groundColor.setHex(def.hemiGround);
+    this.hemi.intensity = def.hemiIntensity;
+    this.sun.intensity = def.sunIntensity;
+    this.sky.setPalette(def.sky);
+  }
+
+  private setupMission(m: MissionDef, overrideMap?: MapId): void {
+    const targetMap = overrideMap ?? m.mapId;
+    this.loadMap(targetMap);
     this.mission = m;
     this.missionElapsed = 0;
     this.dronesUsed = 0;
     this.missionEnded = false;
+    this.bombs.clear();
     this.wind.configure(m.windSpeed, m.windDirDeg);
     this.targets.loadMission(m);
+
+    if (m.gates && m.gates.length > 0) {
+      this.gates.load(m.gates, this.world.home, (x, z) => this.world.heightAt(x, z));
+    } else {
+      this.gates.clear();
+    }
+
+    this.thermal = Boolean(m.thermal || MAPS[targetMap].night);
+    this.targets.setThermal(this.thermal);
     this.osd.clearMarkers();
     this.respawn();
   }
 
-  private startMission(m: MissionDef): void {
-    this.setupMission(m);
+  private startMission(m: MissionDef, overrideMap?: MapId): void {
+    this.setupMission(m, overrideMap);
     this.resume();
     this.osd.flash(m.title.toUpperCase(), 2.2);
-  }
-
-  private currentSpec() {
-    const f = DRONE_FRAMES[this.settings.frame] ?? DRONE_FRAMES.fpv7;
-    const w = WARHEADS[this.settings.warhead] ?? WARHEADS.heat;
-    return buildDroneSpec(f, w);
   }
 
   private applySettings(s: Settings): void {
@@ -172,6 +223,9 @@ export class Game {
     saveSettings(s);
     this.input.setSettings(s);
     this.drone.spec = this.currentSpec();
+    if (this.drone.state === 'disarmed') {
+      this.bombsLeft = this.currentFrame().bombCount ?? 0;
+    }
     this.camera.fov = s.fov;
     this.camera.updateProjectionMatrix();
     if (this.renderer.shadowMap.enabled !== s.shadows) {
@@ -216,7 +270,35 @@ export class Game {
     this.input?.resetKeyboardThrottle();
     this.acc = 0;
     this.replay = null;
+    this.dropCam = false;
+    this.fiberUsed = 0;
+    this.bombsLeft = this.currentFrame().bombCount ?? 0;
     this.chasePos.copy(p).add(new THREE.Vector3(0, 1, 2));
+  }
+
+  private handleBombDetonation(report: DetonationReport): void {
+    let blastScale = 1.15;
+    if (report.directTarget && report.directResult) {
+      const v = report.directTarget;
+      const r = report.directResult;
+      if (r.nextState === 'destroyed') {
+        blastScale = Math.max(blastScale, v.def.deathBlastScale);
+        this.osd.flash(`GRANAT ZNISZCZYŁ: ${v.def.name}!`, 2.5);
+      } else {
+        const hpPct = Math.round((r.hpAfter / r.maxHp) * 100);
+        this.osd.flash(`TRAFIENIE GRANATEM: ${v.def.name} (${hpPct}% HP)`, 2.2);
+      }
+    } else if (report.splashHits.length > 0) {
+      const best = report.splashHits[0];
+      if (best.result.nextState === 'destroyed') {
+        blastScale = Math.max(blastScale, best.vehicle.def.deathBlastScale);
+        this.osd.flash(`ODŁAMKI GRANATU ZNISZCZYŁY: ${best.vehicle.def.name}!`, 2.5);
+      } else {
+        this.osd.flash(`ODŁAMKI GRANATU: ${best.vehicle.def.name} (-${best.result.damage} HP)`, 2.0);
+      }
+    }
+    this.effects.explode(report.point, blastScale);
+    this.audio.explode(blastScale);
   }
 
   private handleDetonation(report: DetonationReport): void {
@@ -287,10 +369,12 @@ export class Game {
 
   private checkMissionEnd(): void {
     if (this.missionEnded || this.replay) return;
+    const objectivesDone = this.targets.objectivesDone + this.gates.passedCount;
+    const objectivesTotal = this.targets.objectivesTotal + this.gates.total;
     const outcome = evaluateMission({
       mission: this.mission,
-      objectivesDone: this.targets.objectivesDone,
-      objectivesTotal: this.targets.objectivesTotal,
+      objectivesDone,
+      objectivesTotal,
       dronesUsed: this.dronesUsed,
       elapsedSec: this.missionElapsed,
       escapedCount: this.targets.escapedCount,
@@ -345,6 +429,9 @@ export class Game {
     const actions = this.input.update(dt);
     const sticks = this.input.sticks;
     const d = this.drone;
+    const frame = this.currentFrame();
+    const fiberMax = frame.fiberMaxMeters ?? 0;
+    const bombsMax = frame.bombCount ?? 0;
 
     if (actions.menu) {
       if (this.paused) {
@@ -360,6 +447,10 @@ export class Game {
       this.tracers.update(dt);
       this.updateVehicles(dt);
 
+      // Spadające granaty z bombowca
+      const bombReps = this.bombs.update(dt, this.world, this.targets, this.wind.current);
+      for (const rep of bombReps) this.handleBombDetonation(rep);
+
       const aiRes = this.targets.updateAI(dt, d.pos, d.vel.length(), d.state === 'armed', this.tracers);
       this.inCover = aiRes.inCover;
       this.spotted = aiRes.spotted;
@@ -373,6 +464,29 @@ export class Game {
         this.osd.flash('STRĄCONY PRZEZ OSTRZAŁ KM! - ✕ / SPACJA = nowy dron', 4);
       }
 
+      if (actions.thermal) {
+        this.thermal = !this.thermal;
+        this.targets.setThermal(this.thermal);
+        this.osd.flash(this.thermal ? 'KAMERA TERMOWIZYJNA: WŁ.' : 'KAMERA TERMOWIZYJNA: WYŁ.', 1.4);
+      }
+
+      if (actions.dropCam) {
+        this.dropCam = !this.dropCam;
+        this.osd.flash(this.dropCam ? 'KAMERA ZRZUTU (W DÓŁ)' : 'KAMERA FPV (PRZÓD)', 1.2);
+      }
+
+      if (actions.dropBomb && d.state === 'armed' && !this.replay) {
+        if (bombsMax <= 0) {
+          this.osd.flash('TEN DRON NIE MA ZRZUTU – WYBIERZ BOMBOWCA (F)', 1.8);
+        } else if (this.bombsLeft <= 0) {
+          this.osd.flash('BRAK GRANATÓW – WRÓĆ NA START (R / ○)', 1.8);
+        } else {
+          this.bombsLeft--;
+          this.bombs.drop(d.pos.clone().add(new THREE.Vector3(0, -0.3, 0)), d.vel);
+          this.osd.flash(`ZRZUT GRANATU! POZOSTAŁO: ${this.bombsLeft}/${bombsMax}`, 1.2);
+        }
+      }
+
       if (actions.frame) {
         if (d.state === 'armed') {
           this.osd.flash('ROZBRÓJ DRONA ABY ZMIENIĆ RAMĘ', 1.5);
@@ -380,8 +494,8 @@ export class Game {
           const idx = (FRAME_ORDER.indexOf(this.settings.frame) + 1) % FRAME_ORDER.length;
           this.settings.frame = FRAME_ORDER[idx];
           this.applySettings(this.settings);
-          const f = DRONE_FRAMES[this.settings.frame];
-          this.osd.flash(`DRON: ${f.name} (${f.spec.capacityMah} mAh)`, 1.8);
+          const nf = this.currentFrame();
+          this.osd.flash(`DRON: ${nf.name}`, 1.8);
         }
       }
 
@@ -422,7 +536,7 @@ export class Game {
           else {
             const why = d.tryArm();
             if (why === 'throttle') this.osd.flash('GAZ NA ZERO ABY UZBROIĆ', 2);
-            else this.osd.flash(`ARMED (${WARHEADS[this.settings.warhead].shortName})`, 1.0);
+            else this.osd.flash(`ARMED (${frame.shortName})`, 1.0);
           }
         }
         if (actions.mode) {
@@ -436,8 +550,8 @@ export class Game {
           this.applySettings(this.settings);
         }
 
-        // Zakłócenia WRE na sterowaniu (lekkie szarpanie drążków blisko jammera)
-        this.jam = this.targets.jamIntensity(d.pos);
+        // Zakłócenia WRE (dron światłowodowy jest całkowicie odporny!)
+        this.jam = fiberMax > 0 ? 0 : this.targets.jamIntensity(d.pos);
         const effSticks = this.jammedSticks;
         effSticks.throttle = sticks.throttle;
         effSticks.yaw = sticks.yaw;
@@ -458,10 +572,30 @@ export class Game {
         let steps = 0;
         let hitTriggered = false;
         while (this.acc >= PHYSICS_DT && steps < 40) {
+          _prevPos.copy(d.pos);
           d.step(PHYSICS_DT, effSticks, this.settings, this.wind.current);
+          if (d.state === 'armed' && fiberMax > 0) {
+            this.fiberUsed += d.pos.distanceTo(_prevPos);
+            if (this.fiberUsed >= fiberMax) {
+              d.state = 'crashed';
+              d.vel.set(0, 0, 0);
+              d.motorOutput = 0;
+              this.dronesUsed++;
+              this.audio.crash();
+              this.osd.flash(`ZERWANO ŚWIATŁOWÓD (${fiberMax} m)! - ✕ / SPACJA = nowy dron`, 4);
+              hitTriggered = true;
+              break;
+            }
+          }
           this.acc -= PHYSICS_DT;
           steps++;
           if (d.state === 'armed') {
+            if (this.gates.total > 0) {
+              const passed = this.gates.check(d.pos);
+              if (passed > 0) {
+                this.osd.flash(`BRAMKA ${passed}/${this.gates.total} ZALICZONA!`, 1.4);
+              }
+            }
             const airHit = this.targets.checkEnemyDroneHit(d.pos, isFrag);
             if (airHit) {
               const report = this.targets.detonate(d.pos, wh, null, null, airHit);
@@ -508,9 +642,9 @@ export class Game {
     this.sky.update(dt, this.camera.position, this.wind.current);
     this.model.update(d, dt);
 
-    // sygnał, WRE i styl kamery FPV
-    this.signal = this.world.signal(d.pos);
-    this.jam = this.targets.jamIntensity(d.pos);
+    // sygnał, WRE, termowizja i styl kamery FPV
+    this.signal = fiberMax > 0 ? 1.0 : this.world.signal(d.pos);
+    this.jam = fiberMax > 0 ? 0 : this.targets.jamIntensity(d.pos);
     const u = this.fpvPass.uniforms;
     u.time.value = this.time;
     let noise = Math.pow(Math.max(0, 1 - this.signal), 2.2);
@@ -524,6 +658,7 @@ export class Game {
     u.noise.value = noise;
     u.jam.value = inReplayView || this.view === 'chase' ? 0 : this.jam;
     u.chunky.value = !inReplayView && this.view === 'fpv' ? 1.0 : 0.0;
+    u.thermal.value = this.thermal && !inReplayView ? 1.0 : 0.0;
 
     // słońce i cienie podążają za kamerą / celem
     const focus = this.replay ? this.replay.focus : d.pos;
@@ -554,12 +689,20 @@ export class Game {
       timeRemaining,
       fps: this.fps,
       input: this.input.source === 'gamepad' ? 'PAD' : 'KLAWIATURA',
-      view: this.replay ? 'POWTÓRKA' : this.view === 'fpv' ? 'FPV' : 'KAMERA ZEWN.',
+      view: this.replay ? 'POWTÓRKA' : this.dropCam ? 'KAMERA ZRZUTU' : this.view === 'fpv' ? 'FPV' : 'KAMERA ZEWN.',
       tilt: this.settings.cameraTilt,
-      frame: (DRONE_FRAMES[this.settings.frame] ?? DRONE_FRAMES.fpv7).shortName,
+      frame: frame.shortName,
       warhead: WARHEADS[this.settings.warhead].shortName,
       inCover: this.inCover,
       spotted: this.spotted,
+      thermal: this.thermal,
+      dropCam: this.dropCam && this.view === 'fpv' && !this.replay,
+      fiberUsed: this.fiberUsed,
+      fiberMax,
+      bombsLeft: this.bombsLeft,
+      bombsMax,
+      gatesPassed: this.gates.passedCount,
+      gatesTotal: this.gates.total,
       targetsDestroyed: this.targets.objectivesDone,
       targetsTotal: this.targets.objectivesTotal,
       dronesLeft,
@@ -573,6 +716,7 @@ export class Game {
       this.targets.enemyDrones,
       d.pos,
       !this.paused && !this.replay && this.settings.targetMarkers,
+      this.gates.nextGate,
     );
 
     this.composer.render();
@@ -597,6 +741,14 @@ export class Game {
 
     this.model.group.visible = this.view === 'chase';
     if (this.view === 'fpv') {
+      if (this.dropCam) {
+        // Stabilizowana kamera zrzutu patrząca prosto w dół pod drona
+        cam.position.copy(d.pos).add(new THREE.Vector3(0, -0.15, 0));
+        const h = d.heading;
+        cam.up.set(-Math.sin(h), 0, -Math.cos(h));
+        cam.lookAt(d.pos.x, d.pos.y - 20, d.pos.z);
+        return;
+      }
       cam.position.set(0, 0.02, -0.07).applyQuaternion(d.quat).add(d.pos);
       this.tiltQ.setFromAxisAngle(new THREE.Vector3(1, 0, 0), (this.settings.cameraTilt * Math.PI) / 180);
       cam.quaternion.copy(d.quat).multiply(this.tiltQ);

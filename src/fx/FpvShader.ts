@@ -13,6 +13,7 @@ export const FpvShader = {
     noise: { value: 0 },
     jam: { value: 0 },
     chunky: { value: 1.0 },
+    thermal: { value: 0.0 },
     resolution: { value: new THREE.Vector2(1, 1) },
   },
   vertexShader: /* glsl */ `
@@ -28,6 +29,7 @@ export const FpvShader = {
     uniform float noise;
     uniform float jam;
     uniform float chunky;
+    uniform float thermal;
     uniform vec2 resolution;
     varying vec2 vUv;
 
@@ -51,9 +53,9 @@ export const FpvShader = {
         return;
       }
 
-      // Minimalnie "chunky" rozdzielczość analogowej kamery (~560x325)
+      // Minimalnie "chunky" rozdzielczość analogowej kamery (~560x325, a w termowizji ~420x260)
       if (chunky > 0.5) {
-        vec2 grid = vec2(560.0, 325.0);
+        vec2 grid = thermal > 0.5 ? vec2(420.0, 260.0) : vec2(560.0, 325.0);
         uv = (floor(uv * grid) + 0.5) / grid;
       }
 
@@ -79,10 +81,19 @@ export const FpvShader = {
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - vec2(ca * 1.2, 0.0)).b;
 
-      // Subtelny analogowy kontrast + lekkie podbicie cieni/bieli
+      // Subtelny analogowy kontrast + lekkie podbicie cieni/bieli lub tryb TERMOWIZJI (White-Hot)
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(lum), col, (1.18 - 0.78 * totalN));
-      col = clamp((col - 0.03) * 1.08, 0.0, 1.0);
+      if (thermal > 0.5) {
+        // Biały-gorący (FLIR): ciemne zimne niebo/ziemia, wyraźny kontrast terenu i jaskrawo białe gorące silniki
+        float heat = clamp(smoothstep(0.02, 0.75, lum * 1.15), 0.0, 1.0);
+        vec3 cold = vec3(0.03, 0.04, 0.06);
+        vec3 mid = vec3(0.32, 0.36, 0.4);
+        vec3 hot = vec3(1.0, 1.0, 0.98);
+        col = heat < 0.45 ? mix(cold, mid, heat / 0.45) : mix(mid, hot, (heat - 0.45) / 0.55);
+      } else {
+        col = mix(vec3(lum), col, (1.18 - 0.78 * totalN));
+        col = clamp((col - 0.03) * 1.08, 0.0, 1.0);
+      }
 
       // Linie przeplotu (scanlines) + rolling bar
       float scan = 0.92 + 0.08 * sin(vUv.y * 310.0 * 3.14159);

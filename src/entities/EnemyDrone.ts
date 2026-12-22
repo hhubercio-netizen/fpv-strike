@@ -251,6 +251,16 @@ export class EnemyDrone {
     }
   }
 
+  setThermal(on: boolean): void {
+    this.group.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (m instanceof THREE.MeshStandardMaterial) {
+        m.emissive.setHex(on ? 0xffffff : 0x000000);
+        m.emissiveIntensity = on ? 1.6 : 0;
+      }
+    });
+  }
+
   destroy(): void {
     this.destroyed = true;
     this.group.visible = false;

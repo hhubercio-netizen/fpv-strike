@@ -1,7 +1,7 @@
 export type FlightMode = 'acro' | 'angle';
 export type ThrottleSource = 'stick' | 'r2';
 export type WarheadId = 'heat' | 'frag' | 'thermo' | 'tandem';
-export type DroneFrameId = 'fpv5' | 'fpv7' | 'fpv10' | 'interceptor';
+export type DroneFrameId = 'fpv5' | 'fpv7' | 'fpv10' | 'interceptor' | 'fiber' | 'bomber';
 
 export interface AxisBinding {
   axis: number;

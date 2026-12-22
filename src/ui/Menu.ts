@@ -3,11 +3,12 @@ import type { Sticks } from '../input/Input';
 import { bfRate } from '../drone/rates';
 import { WARHEADS, WARHEAD_ORDER, buildDroneSpec } from '../combat/warheads';
 import { DRONE_FRAMES, FRAME_ORDER } from '../drone/frames';
+import { MAPS, MAP_ORDER, type MapId } from '../maps/maps';
 import { MISSIONS, loadProgress } from '../missions/MissionManager';
 import type { MissionDef, MissionOutcome } from '../missions/types';
 
 interface MenuHandlers {
-  onStart(mission: MissionDef): void;
+  onStart(mission: MissionDef, overrideMapId?: MapId): void;
   onResume(): void;
   onChange(s: Settings): void;
 }
@@ -27,6 +28,7 @@ export class Menu {
   private page: Page = 'main';
   private started = false;
   private selectedMissionId = MISSIONS[0].id;
+  private sandboxMapId: MapId = 'steppe';
   private lastOutcome: { mission: MissionDef; outcome: MissionOutcome } | null = null;
   private axisBars: HTMLDivElement[] = [];
   private chanBars: Record<string, HTMLDivElement> = {};
@@ -100,6 +102,8 @@ export class Menu {
   private renderMain(): void {
     const m = this.currentMission();
     const prog = loadProgress();
+    const totalStars = Object.values(prog).reduce((s, p) => s + (p.stars ?? 0), 0);
+    const maxStars = MISSIONS.length * 3;
     const f = DRONE_FRAMES[this.settings.frame] ?? DRONE_FRAMES.fpv7;
     const w = WARHEADS[this.settings.warhead];
     const spec = buildDroneSpec(f, w);
@@ -111,29 +115,43 @@ export class Menu {
       (id) =>
         `<option value="${id}" ${id === this.settings.warhead ? 'selected' : ''}>${WARHEADS[id].name} (+${WARHEADS[id].mass} kg)</option>`,
     ).join('');
+    const mapOpts = MAP_ORDER.map(
+      (id) => `<option value="${id}" ${id === this.sandboxMapId ? 'selected' : ''}>${MAPS[id].name}</option>`,
+    ).join('');
     const missionCards = MISSIONS.map((mis) => {
       const p = prog[mis.id];
       const stars = p ? '★'.repeat(p.stars) + '☆'.repeat(3 - p.stars) : '☆☆☆';
       const active = mis.id === m.id ? 'active' : '';
+      const mapName = MAPS[mis.mapId]?.name ?? mis.mapId;
       return `<div class="mcard ${active}" data-mission="${mis.id}">
         <div class="mcard-top"><strong>${mis.title}</strong><span class="stars">${stars}</span></div>
-        <div class="mcard-meta">Wiatr ${mis.windSpeed} m/s • ${mis.droneStock > 0 ? `${mis.droneStock} dronów` : 'Bez limitu'}</div>
+        <div class="mcard-meta">${mapName} • Wiatr ${mis.windSpeed} m/s • ${mis.droneStock > 0 ? `${mis.droneStock} dronów` : 'Bez limitu'}</div>
       </div>`;
     }).join('');
+
+    const mapInfo = m.type === 'free_hunt' ? MAPS[this.sandboxMapId] : MAPS[m.mapId];
 
     this.root.innerHTML = `
       <div class="panel main-wide">
         <h1>FPV STRIKE</h1>
-        <p class="sub">Misje, konwoje, osłona za terenem, WRE, przechwytywanie i wiatr</p>
+        <p class="sub">Kampania: 6 map, 15 misji, termowizja, światłowód, bombowiec &bull; ★ ${totalStars}/${maxStars}</p>
         <div class="cols">
           <div>
-            <h3>Wybierz misję</h3>
+            <h3>Kampania i tryby (${MISSIONS.length})</h3>
             <div class="mlist">${missionCards}</div>
           </div>
           <div class="briefing">
             <h3>${m.title}</h3>
+            <p class="map-tag">Mapa: <strong>${mapInfo.name}</strong> — ${mapInfo.subtitle}</p>
             <p class="hint">${m.description}</p>
             <div class="warhead-pick">
+              ${
+                m.type === 'free_hunt'
+                  ? `<label style="margin-bottom:6px">Mapa:
+                      <select id="sandbox-map">${mapOpts}</select>
+                    </label>`
+                  : ''
+              }
               <label>Dron:
                 <select data-key="frame">${fOpts}</select>
               </label>
@@ -159,11 +177,15 @@ export class Menu {
         this.selectedMissionId = card.dataset.mission!;
         const selM = this.currentMission();
         this.settings.warhead = selM.recommendedWarhead;
-        this.settings.frame =
-          selM.type === 'intercept' ? 'interceptor' : selM.type === 'ew' ? 'fpv10' : 'fpv7';
+        this.settings.frame = selM.recommendedFrame;
         this.changed();
         this.render();
       });
+    });
+    const mapSel = this.root.querySelector<HTMLSelectElement>('#sandbox-map');
+    mapSel?.addEventListener('input', () => {
+      this.sandboxMapId = mapSel.value as MapId;
+      this.render();
     });
     const updateDesc = () => {
       const cf = DRONE_FRAMES[this.settings.frame] ?? DRONE_FRAMES.fpv7;
@@ -233,6 +255,8 @@ export class Menu {
               <tr><td>L1 / R1</td><td>Kąt kamery − / +</td></tr>
               <tr><td>D-pad ← / →</td><td>Zmiana drona / głowicy</td></tr>
               <tr><td>D-pad ↑</td><td>Znaczniki celów wł./wył.</td></tr>
+              <tr><td>L2 / R3</td><td>Zrzut granatu (Bombowiec) / kamera w dół</td></tr>
+              <tr><td>L3</td><td>Termowizja wł./wył.</td></tr>
               <tr><td>Options</td><td>Menu</td></tr>
             </table>
           </div>
@@ -248,6 +272,7 @@ export class Menu {
               <tr><td>C</td><td>Kamera</td></tr>
               <tr><td>Q / E</td><td>Kąt kamery</td></tr>
               <tr><td>F / G / H</td><td>Dron / głowica / znaczniki celów</td></tr>
+              <tr><td>B / V / T</td><td>Zrzut granatu / kamera w dół / termowizja</td></tr>
               <tr><td>Esc</td><td>Menu</td></tr>
             </table>
             <p class="hint">Na klawiaturze polecam tryb ANGLE.</p>
@@ -379,14 +404,17 @@ export class Menu {
     this.root.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((b) => {
       b.addEventListener('click', () => {
         const act = b.dataset.act;
-        if (act === 'start') this.h.onStart(this.currentMission());
-        else if (act === 'resume') this.h.onResume();
+        if (act === 'start') {
+          const cur = this.currentMission();
+          this.h.onStart(cur, cur.type === 'free_hunt' ? this.sandboxMapId : undefined);
+        } else if (act === 'resume') this.h.onResume();
         else if (act === 'next') {
           const idx = MISSIONS.findIndex((x) => x.id === this.selectedMissionId);
           if (idx >= 0 && idx + 1 < MISSIONS.length) {
             this.selectedMissionId = MISSIONS[idx + 1].id;
             const nextM = this.currentMission();
             this.settings.warhead = nextM.recommendedWarhead;
+            this.settings.frame = nextM.recommendedFrame;
             this.changed();
             this.h.onStart(nextM);
           }

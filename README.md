@@ -41,17 +41,32 @@ npm.cmd run build    # wersja produkcyjna w dist/
 - **Kamera FPV** z lekko "chunky" analogową rozdzielczością (~520×310), mocniejszą dystorsją szerokokątną, liniami przeplotu i zakłóceniami WRE.
 - **Wiatr** z podmuchami: wpływa na lot drona (opór względem powietrza i dryf), znosi dym z wraków i jest pokazany na OSD.
 
+## Etap 4 (gotowy): 6 map, kampania 15 misji, termowizja, światłowód, bombowiec i szkoła latania
+
+- **6 pełnych map** (`src/maps/maps.ts`):
+  1. Step i wioska
+  2. Las i okopy (gęste bory, ziemianki, wąskie przesmyki)
+  3. Zrujnowane miasto (wielopiętrowe bloki do chowania się przed ostrzałem KM)
+  4. Port i przemysł (wielkie hale, stosy kontenerów, silosy)
+  5. Zima nad rzeką (śnieg, zamarznięta rzeka, gęsta mgła i silny wiatr)
+  6. Noc z **kamerą termowizyjną** (White-Hot, gorące pojazdy i drony świecą białym ciepłem; przełącznik `T` / `L3`)
+- **6 ram dronów gracza** (`src/drone/frames.ts`): 5" Kamikaze, 7" Uderzeniowy, 10" Ciężki, Przechwytujący, **7" Światłowód** (odporny na WRE, limit 950 m kabla), **Bombowiec Hexa** (zrzut 4 granatów przez `B` / `L2` + kamera w dół `V` / `R3`).
+- **5 typów wrogich dronów**: Mavic, Shahed, Wrogi FPV, Ciężki bombowiec ("Baba Jaga"), Skrzydło zwiadowcze (Orlan).
+- **Osłona (LOS)**: chowanie się za budynkami, drzewami i wzgórzami przerywa ostrzał z KM.
+- **Kampania 15 misji** w tym **0. Szkoła latania** z bramkami FPV oraz **Wolne polowanie** z wyborem dowolnej z 6 map.
+
 ## Struktura
 
 ```
-src/core      Game (pętla, kamera, render, powtórka), ustawienia
+src/core      Game (pętla, dynamiczne mapy, kamera, powtórka), ustawienia
 src/input     klawiatura / pad / aparatura
-src/drone     fizyka (z wiatrem), rates, model 3D, testy
-src/combat    głowice, strefy trafień, obrażenia, testy
-src/entities  pojazdy (AI, jammer), wrogie drony, TargetManager
-src/missions  silnik misji, missions.json, zapis gwiazdek, testy
-src/world     teren, drogi, budynki, drzewa, kolizje, wiatr
-src/fx        shader obrazu FPV (chunky + WRE), wybuchy, dym, smugi KM
-src/ui        OSD, znaczniki celów, menu misji i wyników
+src/drone     fizyka (z wiatrem), 6 ram dronów, rates, model 3D, testy
+src/combat    głowice, BombSystem (zrzut granatów), strefy trafień, obrażenia, testy
+src/entities  pojazdy (AI, jammer, termo), 5 wrogich dronów, TargetManager
+src/maps      definicje 6 map (step, las, miasto, port, zima, noc)
+src/missions  silnik misji, 15 misji JSON, FlightGates (szkoła latania), testy
+src/world     teren, rzeka, niebo z chmurami, drogi, budynki, drzewa, LOS, wiatr
+src/fx        shader FPV (chunky + WRE + termowizja), wybuchy, dym, smugi KM
+src/ui        OSD, znaczniki celów/bramek, menu kampanii i wyników
 src/audio     dźwięk silników i wybuchów
 ```
