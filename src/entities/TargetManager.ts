@@ -271,31 +271,41 @@ export class TargetManager {
       const distToDrone = Math.hypot(dronePos.x - pos.x, dronePos.z - pos.z);
       const origin = v.getWorldCenter(_vpos);
       origin.y += 1.0;
-      if (distToDrone < 170 && this.world.hasLineOfSight(origin, dronePos)) {
-        // Ucieka od drona zygzakiem!
-        const awayX = pos.x - dronePos.x;
-        const awayZ = pos.z - dronePos.z;
-        const len = Math.hypot(awayX, awayZ) || 1;
-        const zig = v.stepFleePhase(dt) * 0.65;
-        const nx = awayX / len;
-        const nz = awayZ / len;
-        const vx = nx - nz * zig;
-        const vz = nz + nx * zig;
-        const vlen = Math.hypot(vx, vz) || 1;
-        const moveX = (vx / vlen) * spd * 1.15 * dt;
-        const moveZ = (vz / vlen) * spd * 1.15 * dt;
+      const fleeing = distToDrone < 165 && this.world.hasLineOfSight(origin, dronePos);
+      // Realistyczna prędkość ucieczki w terenie (pickup ~34 km/h, motocykl ~43 km/h)
+      const targetSpd = fleeing ? Math.min(v.def.kind === 'moto' ? 12.0 : 9.5, spd) : 0;
+      const accel = fleeing ? 5.5 : 8.0;
+      if (v.curSpeed < targetSpd) v.curSpeed = Math.min(targetSpd, v.curSpeed + accel * dt);
+      else v.curSpeed = Math.max(targetSpd, v.curSpeed - accel * dt);
+
+      if (v.curSpeed > 0.1) {
+        // Powyżej 22m kierowca powoli skręca od drona; poniżej 22m jedzie już prosto (brak nierealnych uników 10 cm przed trafieniem!)
+        if (fleeing && distToDrone > 22) {
+          const awayX = pos.x - dronePos.x;
+          const awayZ = pos.z - dronePos.z;
+          const zig = v.stepFleePhase(dt) * 0.35;
+          const desiredYaw = Math.atan2(-awayX, -awayZ) + zig;
+          let diff = desiredYaw - v.group.rotation.y;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const maxTurn = (v.def.kind === 'moto' ? 1.9 : 1.25) * dt;
+          v.group.rotation.y += Math.max(-maxTurn, Math.min(maxTurn, diff));
+        }
+
+        const yaw = v.group.rotation.y;
+        const moveX = -Math.sin(yaw) * v.curSpeed * dt;
+        const moveZ = -Math.cos(yaw) * v.curSpeed * dt;
         const lim = HALF - 60;
         pos.x = Math.max(-lim, Math.min(lim, pos.x + moveX));
         pos.z = Math.max(-lim, Math.min(lim, pos.z + moveZ));
         pos.y = this.world.heightAt(pos.x, pos.z);
-        v.group.rotation.y = Math.atan2(-moveX, -moveZ);
       }
     }
   }
 
   /** Sprawdza czy dron uderzył w którykolwiek pojazd. */
   checkDroneHit(pos: THREE.Vector3, radius: number): { vehicle: Vehicle; zone: ReturnType<Vehicle['testHit']> } | null {
-    const triggerR = Math.max(radius, 0.45);
+    const triggerR = Math.max(radius, 0.6);
     for (const v of this.vehicles) {
       const z = v.testHit(pos, triggerR);
       if (z) return { vehicle: v, zone: z };

@@ -60,6 +60,8 @@ export class Vehicle {
   secondaryTimer = 0;
   /** Cooldown ostrzału z KM. */
   fireCooldown = 1.5;
+  /** Aktualna prędkość jazdy (do płynnego przyspieszania/hamowania). */
+  curSpeed = 0;
   /** Faza zygzaka przy ucieczce. */
   private fleePhase = Math.random() * 6.28;
   private dish: THREE.Object3D | null = null;
